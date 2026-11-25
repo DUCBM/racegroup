@@ -36,6 +36,7 @@ export interface TeamMember {
   gender: MemberGender; // 'Nam' | 'Nữ'
   distance: string; // e.g. '42km', '21km'
   role: MemberRole; // 'official' | 'reserve'
+  photo_url?: string | null; // Link ảnh cá nhân trên Google Drive
   joined_at: string;
 }
 

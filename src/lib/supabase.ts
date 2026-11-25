@@ -113,6 +113,7 @@ create table if not exists public.team_members (
   gender text not null check (gender in ('Nam', 'Nữ')),
   distance text not null,
   role text not null check (role in ('official', 'reserve')),
+  photo_url text,
   joined_at timestamp with time zone default timezone('utc'::text, now()) not null
 );
 

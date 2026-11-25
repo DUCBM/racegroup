@@ -30,9 +30,12 @@ import {
   Loader2,
   Trash2,
   X,
+  Image as ImageIcon,
+  ExternalLink,
 } from 'lucide-react';
 import { getSupabaseClient } from '../../lib/supabase';
 import { api } from '../../lib/database';
+import { getDriveThumbnailUrl } from '../../lib/googleDrive';
 import { AdminLogin } from './AdminLogin';
 
 interface AdminDashboardProps {
@@ -354,6 +357,7 @@ export function AdminDashboard({
       'Năm Sinh',
       'SĐT VĐV',
       'PEN',
+      'Link Ảnh Cá Nhân',
       'Trạng Thái Đối Chiếu',
       'Ghi Chú Cảnh Báo',
     ];
@@ -389,6 +393,7 @@ export function AdminDashboard({
           sheet?.birthYear || '',
           sheet?.phone || '',
           sheet?.pen || '',
+          m.photo_url || '',
           statusLabel,
           m.validation.warnings.join('; '),
         ]);
@@ -413,6 +418,7 @@ export function AdminDashboard({
       { wch: 14 }, // Năm Sinh
       { wch: 14 }, // SĐT VĐV
       { wch: 10 }, // PEN
+      { wch: 42 }, // Link Ảnh Cá Nhân
       { wch: 24 }, // Trạng Thái Đối Chiếu
       { wch: 35 }, // Ghi Chú Cảnh Báo
     ];
@@ -924,6 +930,7 @@ export function AdminDashboard({
                               <th className="py-3 px-3">Năm Sinh</th>
                               <th className="py-3 px-3">SĐT VĐV</th>
                               <th className="py-3 px-3 text-center">Số BIB</th>
+                              <th className="py-3 px-3 text-center">Ảnh Cá Nhân</th>
                               <th className="py-3 px-4">Đối Chiếu BTC</th>
                               <th className="py-3 px-3 text-center">Thao Tác</th>
                             </tr>
@@ -1047,6 +1054,29 @@ export function AdminDashboard({
                                     {sheet?.bibNumber || member.bib_number || 'Chưa gán'}
                                   </td>
 
+                                  {/* Ảnh Cá Nhân */}
+                                  <td
+                                    className="py-3 px-3 text-center"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    {member.photo_url ? (
+                                      <a
+                                        href={member.photo_url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold transition"
+                                        title="Mở ảnh cá nhân trên Google Drive"
+                                      >
+                                        <ImageIcon className="w-3 h-3" />
+                                        <span>Xem ảnh</span>
+                                      </a>
+                                    ) : (
+                                      <span className="text-[11px] text-slate-400 italic">
+                                        Chưa nộp
+                                      </span>
+                                    )}
+                                  </td>
+
                                   {/* Đối chiếu status badge */}
                                   <td className="py-3 px-4">
                                     {val.status === 'matched' ? (
@@ -1146,6 +1176,47 @@ export function AdminDashboard({
 
             {/* Modal Body */}
             <div className="p-6 space-y-5 text-xs">
+              {/* Ảnh cá nhân xác nhận (Google Drive) */}
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  {selectedRunnerDetail.member.photo_url &&
+                  getDriveThumbnailUrl(selectedRunnerDetail.member.photo_url, 200) ? (
+                    <img
+                      src={getDriveThumbnailUrl(selectedRunnerDetail.member.photo_url, 200) || ''}
+                      alt={selectedRunnerDetail.member.full_name}
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).style.display = 'none';
+                      }}
+                      className="w-14 h-14 rounded-xl object-cover border border-slate-300 bg-white shrink-0"
+                    />
+                  ) : (
+                    <div className="w-12 h-12 rounded-xl bg-slate-200 text-slate-400 flex items-center justify-center shrink-0">
+                      <ImageIcon className="w-5 h-5" />
+                    </div>
+                  )}
+                  <div>
+                    <div className="font-bold text-slate-900">Ảnh cá nhân xác nhận BTC</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      {selectedRunnerDetail.member.photo_url
+                        ? 'VĐV đã nộp ảnh lên Google Drive của BTC.'
+                        : 'VĐV này chưa nộp ảnh cá nhân.'}
+                    </div>
+                  </div>
+                </div>
+
+                {selectedRunnerDetail.member.photo_url && (
+                  <a
+                    href={selectedRunnerDetail.member.photo_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold inline-flex items-center gap-1.5 shrink-0 transition"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Mở ảnh trên Drive</span>
+                  </a>
+                )}
+              </div>
+
               {/* Warnings alert if any */}
               {selectedRunnerDetail.warnings.length > 0 && (
                 <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 space-y-1">

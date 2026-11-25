@@ -1,7 +1,11 @@
-import React, { useState, useEffect } from 'react';
-import { Team, TeamMember, UserSession, TeamStatus, MemberRole } from '../../types';
+import React, { useState, useEffect, useRef } from 'react';
+import { Team, TeamMember, UserSession, TeamStatus } from '../../types';
 import { calculateQuota, canSwitchRole } from '../../utils/rules';
 import { api } from '../../lib/database';
+import {
+  getDriveThumbnailUrl,
+  uploadMemberPhotoToDrive,
+} from '../../lib/googleDrive';
 import {
   ArrowLeft,
   Key,
@@ -20,11 +24,12 @@ import {
   Info,
   Phone,
   UserPlus,
-  RefreshCw,
   Edit3,
   Trash2,
   AlertTriangle,
   X,
+  Camera,
+  Image as ImageIcon,
 } from 'lucide-react';
 
 interface EditTeamProps {
@@ -68,6 +73,14 @@ export const EditTeam: React.FC<EditTeamProps> = ({
   // Modal xác nhận loại thành viên
   const [memberToKick, setMemberToKick] = useState<TeamMember | null>(null);
 
+  // Upload ảnh cá nhân cho từng VĐV
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [uploadTargetMember, setUploadTargetMember] = useState<TeamMember | null>(null);
+  const [uploadingMemberId, setUploadingMemberId] = useState<string | null>(null);
+  const [photoPreviewMember, setPhotoPreviewMember] = useState<TeamMember | null>(null);
+  const [previewImgError, setPreviewImgError] = useState(false);
+  const [brokenThumbs, setBrokenThumbs] = useState<Record<string, boolean>>({});
+
   // Modal xác nhận xóa nhóm (2 bước) dành cho Đội trưởng
   const [showDeleteTeamModal, setShowDeleteTeamModal] = useState(false);
   const [showDeleteSecondConfirm, setShowDeleteSecondConfirm] = useState(false);
@@ -78,6 +91,7 @@ export const EditTeam: React.FC<EditTeamProps> = ({
   const currentTeam = teams.find((t) => t.id === selectedTeamId);
   const currentTeamMembers = members.filter((m) => m.team_id === selectedTeamId);
   const quota = calculateQuota(currentTeamMembers);
+  const uploadedPhotoCount = currentTeamMembers.filter((m) => Boolean(m.photo_url)).length;
 
   // Tự động reset xác thực khi đổi nhóm
   useEffect(() => {
@@ -89,6 +103,7 @@ export const EditTeam: React.FC<EditTeamProps> = ({
     setShowDeleteTeamModal(false);
     setShowDeleteSecondConfirm(false);
     setDeleteTeamError(null);
+    setPhotoPreviewMember(null);
   }, [selectedTeamId]);
 
   // Xử lý xác thực Đội trưởng khi truy cập trang chỉnh sửa
@@ -264,6 +279,56 @@ export const EditTeam: React.FC<EditTeamProps> = ({
       setDeleteTeamError(err?.message || 'Không thể xóa nhóm. Vui lòng thử lại.');
     } finally {
       setDeleteTeamLoading(false);
+    }
+  };
+
+  // Trigger chọn file ảnh cho từng VĐV
+  const handleTriggerPhotoUpload = (member: TeamMember) => {
+    setUploadTargetMember(member);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+      fileInputRef.current.click();
+    }
+  };
+
+  // Upload ảnh cá nhân và lưu link vào hệ thống
+  const handlePhotoFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    const targetMember = uploadTargetMember;
+    e.target.value = '';
+
+    if (!file || !targetMember || !currentTeam) return;
+
+    try {
+      setUploadingMemberId(targetMember.id);
+      setErrorMsg(null);
+
+      const { viewUrl } = await uploadMemberPhotoToDrive({
+        file,
+        teamId: currentTeam.id,
+        teamName: currentTeam.name,
+        memberId: targetMember.id,
+        memberName: targetMember.full_name,
+        userId: targetMember.user_id,
+      });
+
+      await api.updateMemberPhoto(currentTeam.id, targetMember.id, viewUrl);
+
+      setBrokenThumbs((prev) => {
+        const next = { ...prev };
+        delete next[targetMember.id];
+        return next;
+      });
+      setSuccessMsg(
+        `Đã tải lên ảnh cá nhân cho VĐV "${targetMember.full_name}" thành công!`
+      );
+      setTimeout(() => setSuccessMsg(null), 5000);
+      if (onRefreshData) await onRefreshData();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Không thể tải ảnh lên. Vui lòng thử lại sau.');
+      setTimeout(() => setErrorMsg(null), 7000);
+    } finally {
+      setUploadingMemberId(null);
     }
   };
 
@@ -673,14 +738,32 @@ export const EditTeam: React.FC<EditTeamProps> = ({
             </div>
           </div>
 
-          {/* BẢNG QUẢN LÝ THÀNH VIÊN: NÂNG/HẠ VAI TRÒ & LOẠI VĐV */}
+          {/* BẢNG QUẢN LÝ THÀNH VIÊN: UPLOAD ẢNH, NÂNG/HẠ VAI TRÒ & LOẠI VĐV */}
           <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+            {/* Input file ẩn dùng chung cho các nút Upload ảnh từng dòng */}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/*"
+              className="hidden"
+              onChange={handlePhotoFileSelected}
+            />
+
             <div className="p-4 sm:p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/60">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <Users className="w-4 h-4 text-[#9f224e]" />
                 <h3 className="text-sm font-bold uppercase tracking-wide text-slate-900">
                   Danh Sách VĐV Trong Nhóm ({currentTeamMembers.length}/18)
                 </h3>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${
+                    uploadedPhotoCount === currentTeamMembers.length && currentTeamMembers.length > 0
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                      : 'bg-amber-50 border-amber-200 text-amber-800'
+                  }`}
+                >
+                  Ảnh xác nhận: {uploadedPhotoCount}/{currentTeamMembers.length}
+                </span>
               </div>
 
               {/* Tabs lọc */}
@@ -737,6 +820,7 @@ export const EditTeam: React.FC<EditTeamProps> = ({
                       <th className="py-3 px-4">Cự ly</th>
                       <th className="py-3 px-4">Số BIB</th>
                       <th className="py-3 px-4">Vai trò hiện tại</th>
+                      <th className="py-3 px-4 text-center">Ảnh cá nhân</th>
                       <th className="py-3 px-4 text-center">Nâng / Hạ vai trò</th>
                       <th className="py-3 px-4 text-right">Loại VĐV</th>
                     </tr>
@@ -788,6 +872,64 @@ export const EditTeam: React.FC<EditTeamProps> = ({
                             >
                               {m.role === 'official' ? 'Chính thức' : 'Dự bị'}
                             </span>
+                          </td>
+
+                          {/* Cột Upload ảnh cá nhân */}
+                          <td className="py-3 px-4 text-center">
+                            {uploadingMemberId === m.id ? (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 text-[11px] font-bold">
+                                <Loader2 className="w-3 h-3 animate-spin text-[#9f224e]" />
+                                <span>Đang tải...</span>
+                              </span>
+                            ) : m.photo_url ? (
+                              <div className="inline-flex items-center justify-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setPreviewImgError(false);
+                                    setPhotoPreviewMember(m);
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-bold cursor-pointer transition"
+                                  title="Xem ảnh cá nhân đã nộp"
+                                >
+                                  {!brokenThumbs[m.id] && getDriveThumbnailUrl(m.photo_url, 120) ? (
+                                    <img
+                                      src={getDriveThumbnailUrl(m.photo_url, 120) || ''}
+                                      alt={m.full_name}
+                                      onError={() =>
+                                        setBrokenThumbs((prev) => ({ ...prev, [m.id]: true }))
+                                      }
+                                      className="w-4 h-4 rounded object-cover border border-emerald-300"
+                                    />
+                                  ) : (
+                                    <ImageIcon className="w-3.5 h-3.5 text-emerald-600" />
+                                  )}
+                                  <span>Xem</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleTriggerPhotoUpload(m)}
+                                  disabled={Boolean(uploadingMemberId)}
+                                  className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition disabled:opacity-50"
+                                  title="Upload lại ảnh khác"
+                                >
+                                  <Camera className="w-3 h-3" />
+                                  <span>Đổi ảnh</span>
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleTriggerPhotoUpload(m)}
+                                disabled={Boolean(uploadingMemberId)}
+                                className="px-2.5 py-1.5 rounded-lg bg-[#9f224e]/10 hover:bg-[#9f224e] text-[#9f224e] hover:text-white border border-[#9f224e]/30 hover:border-[#9f224e] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition active:scale-95 disabled:opacity-50"
+                                title="Upload ảnh cá nhân cho VĐV này"
+                              >
+                                <Camera className="w-3 h-3" />
+                                <span>Upload ảnh</span>
+                              </button>
+                            )}
                           </td>
 
                           {/* Cột Nâng / Hạ vai trò theo Điều lệ */}
@@ -1056,6 +1198,69 @@ export const EditTeam: React.FC<EditTeamProps> = ({
                   </>
                 )}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* MODAL XEM ẢNH CÁ NHÂN VĐV */}
+      {photoPreviewMember && photoPreviewMember.photo_url && (
+        <div className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
+          <div className="bg-white rounded-2xl border border-slate-200 max-w-md w-full shadow-2xl overflow-hidden">
+            <div className="p-4 bg-slate-900 text-white flex items-center justify-between">
+              <div className="min-w-0">
+                <div className="text-[11px] uppercase tracking-wider text-slate-400 font-bold">
+                  Ảnh cá nhân xác nhận BTC
+                </div>
+                <h3 className="text-sm font-black truncate">{photoPreviewMember.full_name}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPhotoPreviewMember(null)}
+                className="p-1.5 rounded-lg hover:bg-white/15 transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div className="rounded-xl bg-slate-100 border border-slate-200 overflow-hidden flex items-center justify-center min-h-[240px] max-h-[380px]">
+                {!previewImgError && getDriveThumbnailUrl(photoPreviewMember.photo_url, 800) ? (
+                  <img
+                    src={getDriveThumbnailUrl(photoPreviewMember.photo_url, 800) || ''}
+                    alt={photoPreviewMember.full_name}
+                    onError={() => setPreviewImgError(true)}
+                    className="max-h-[360px] w-auto object-contain"
+                  />
+                ) : (
+                  <div className="p-6 text-center space-y-2 text-xs text-slate-500">
+                    <ImageIcon className="w-8 h-8 text-slate-400 mx-auto" />
+                    <p>Đã ghi nhận ảnh cá nhân cho BTC xác nhận.</p>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPhotoPreviewMember(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-semibold cursor-pointer transition"
+                >
+                  Đóng
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = photoPreviewMember;
+                    setPhotoPreviewMember(null);
+                    handleTriggerPhotoUpload(target);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-[#9f224e] hover:bg-[#851c41] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>Upload ảnh khác</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>

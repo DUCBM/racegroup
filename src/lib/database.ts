@@ -799,6 +799,60 @@ export const api = {
   },
 
   /**
+   * Lưu link ảnh cá nhân VĐV (từ Google Drive) vào cột photo_url của team_members
+   */
+  async updateMemberPhoto(teamId: string, memberId: string, photoUrl: string): Promise<TeamMember> {
+    const cleanUrl = (photoUrl || '').trim();
+    if (!cleanUrl) {
+      throw new Error('Link ảnh không hợp lệ.');
+    }
+
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('team_members')
+        .update({ photo_url: cleanUrl })
+        .eq('id', memberId)
+        .eq('team_id', teamId)
+        .select()
+        .maybeSingle();
+
+      if (error) {
+        console.error('updateMemberPhoto error:', error);
+        throw new Error('Không thể lưu ảnh vào hệ thống. Vui lòng thử lại sau.');
+      }
+
+      if (!data) {
+        console.error('updateMemberPhoto: 0 rows updated (check RLS UPDATE policy on team_members)');
+        throw new Error('Không thể cập nhật ảnh cho thành viên này. Vui lòng thử lại sau.');
+      }
+
+      try {
+        const localMembers = loadLocalMembers();
+        const idx = localMembers.findIndex((m) => m.id === memberId);
+        if (idx >= 0) {
+          localMembers[idx] = { ...localMembers[idx], photo_url: cleanUrl };
+          saveLocalMembers(localMembers);
+        }
+      } catch {}
+
+      return {
+        ...(data as any),
+        gender: parseGender((data as any).gender ?? (data as any).gioi_tinh),
+      } as TeamMember;
+    }
+
+    const allMembers = loadLocalMembers();
+    const m = allMembers.find((item) => item.id === memberId && item.team_id === teamId);
+    if (!m) {
+      throw new Error('Không tìm thấy thông tin thành viên.');
+    }
+    m.photo_url = cleanUrl;
+    saveLocalMembers(allMembers);
+    return m;
+  },
+
+  /**
    * Cập nhật trạng thái đội
    */
   async updateTeamStatus(teamId: string, status: TeamStatus): Promise<Team> {
