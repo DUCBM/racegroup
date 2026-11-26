@@ -357,7 +357,7 @@ export function AdminDashboard({
       'Năm Sinh',
       'SĐT VĐV',
       'PEN',
-      'Link Ảnh Cá Nhân',
+      'Link Ảnh CCCD / Passport',
       'Trạng Thái Đối Chiếu',
       'Ghi Chú Cảnh Báo',
     ];
@@ -930,7 +930,7 @@ export function AdminDashboard({
                               <th className="py-3 px-3">Năm Sinh</th>
                               <th className="py-3 px-3">SĐT VĐV</th>
                               <th className="py-3 px-3 text-center">Số BIB</th>
-                              <th className="py-3 px-3 text-center">Ảnh Cá Nhân</th>
+                              <th className="py-3 px-3 text-center">CCCD / Passport</th>
                               <th className="py-3 px-4">Đối Chiếu BTC</th>
                               <th className="py-3 px-3 text-center">Thao Tác</th>
                             </tr>
@@ -1195,11 +1195,11 @@ export function AdminDashboard({
                     </div>
                   )}
                   <div>
-                    <div className="font-bold text-slate-900">Ảnh cá nhân xác nhận BTC</div>
+                    <div className="font-bold text-slate-900">Ảnh mặt trước CCCD / Passport</div>
                     <div className="text-[11px] text-slate-500 mt-0.5">
                       {selectedRunnerDetail.member.photo_url
-                        ? 'VĐV đã nộp ảnh lên Google Drive của BTC.'
-                        : 'VĐV này chưa nộp ảnh cá nhân.'}
+                        ? 'VĐV đã nộp ảnh mặt trước giấy tờ để BTC đối chiếu.'
+                        : 'VĐV này chưa nộp ảnh mặt trước CCCD / Passport.'}
                     </div>
                   </div>
                 </div>

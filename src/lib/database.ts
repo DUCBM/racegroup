@@ -416,6 +416,7 @@ export const api = {
           role: MemberRole;
           bibNumber?: string | null;
           passcode?: string;
+          photoUrl?: string | null;
         },
     arg2?: string,
     arg3?: {
@@ -425,6 +426,7 @@ export const api = {
       distance: string;
       role: MemberRole;
       user_id?: string;
+      photo_url?: string | null;
     }
   ): Promise<TeamMember> {
     let teamId: string;
@@ -435,6 +437,7 @@ export const api = {
     let role: MemberRole;
     let bibNumber: string | null = null;
     let passcode: string | null = null;
+    let photoUrl: string | null = null;
 
     if (typeof arg1 === 'object') {
       teamId = arg1.teamId;
@@ -445,6 +448,7 @@ export const api = {
       role = arg1.role;
       bibNumber = arg1.bibNumber || null;
       passcode = arg1.passcode || null;
+      photoUrl = arg1.photoUrl || null;
     } else {
       teamId = arg1;
       passcode = arg2 || null;
@@ -454,6 +458,7 @@ export const api = {
       distance = arg3?.distance || '42km';
       role = arg3?.role || 'official';
       bibNumber = arg3?.bib_number || null;
+      photoUrl = arg3?.photo_url || null;
     }
 
     const team = await this.getTeamById(teamId);
@@ -492,6 +497,7 @@ export const api = {
     }
 
     const memberId = generateUUID();
+    const cleanPhotoUrl = (photoUrl || '').trim();
     const newMember: TeamMember = {
       id: memberId,
       user_id: userId,
@@ -501,6 +507,7 @@ export const api = {
       gender,
       distance: distance || team.category,
       role,
+      ...(cleanPhotoUrl ? { photo_url: cleanPhotoUrl } : {}),
       joined_at: new Date().toISOString(),
     };
 

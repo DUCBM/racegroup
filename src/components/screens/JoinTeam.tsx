@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Team, TeamMember, MemberGender, MemberRole, UserSession, MarathonRegistration } from '../../types';
 import { calculateQuota } from '../../utils/rules';
 import { api } from '../../lib/database';
+import { uploadMemberPhotoToDrive } from '../../lib/googleDrive';
 import {
   UserPlus,
   Key,
@@ -18,6 +19,9 @@ import {
   Loader2,
   X,
   Plus,
+  Camera,
+  Image as ImageIcon,
+  Info,
 } from 'lucide-react';
 
 interface JoinTeamProps {
@@ -60,11 +64,59 @@ export const JoinTeam: React.FC<JoinTeamProps> = ({
   const [role, setRole] = useState<MemberRole>('official');
 
   const [loading, setLoading] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successToast, setSuccessToast] = useState<string | null>(null);
   const [addedRunners, setAddedRunners] = useState<string[]>([]);
 
+  // Ảnh mặt trước CCCD / Passport cho VĐV
+  const [selectedPhotoFile, setSelectedPhotoFile] = useState<File | null>(null);
+  const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
+  const photoInputRef = useRef<HTMLInputElement>(null);
+
   const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    return () => {
+      if (photoPreviewUrl) {
+        URL.revokeObjectURL(photoPreviewUrl);
+      }
+    };
+  }, [photoPreviewUrl]);
+
+  const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      setErrorMsg('Vui lòng chọn đúng định dạng file ảnh (JPG, PNG, WEBP...).');
+      return;
+    }
+
+    if (file.size > 15 * 1024 * 1024) {
+      setErrorMsg('Dung lượng ảnh quá lớn (tối đa 15MB). Vui lòng chọn ảnh nhẹ hơn.');
+      return;
+    }
+
+    if (photoPreviewUrl) {
+      URL.revokeObjectURL(photoPreviewUrl);
+    }
+    setErrorMsg(null);
+    setSelectedPhotoFile(file);
+    setPhotoPreviewUrl(URL.createObjectURL(file));
+  };
+
+  const handleClearPhoto = () => {
+    if (photoPreviewUrl) {
+      URL.revokeObjectURL(photoPreviewUrl);
+    }
+    setSelectedPhotoFile(null);
+    setPhotoPreviewUrl(null);
+    if (photoInputRef.current) {
+      photoInputRef.current.value = '';
+    }
+  };
 
   // Tra cứu mã VĐV (chỉ tra cứu đúng user_id gồm 6 chữ số) từ bảng marathon_registrations
   const handleLookupRegCode = async (codeToLookup: string) => {
@@ -308,6 +360,21 @@ export const JoinTeam: React.FC<JoinTeamProps> = ({
       const savedName = athleteInfo.ho_ten.trim();
       const savedRoleName = role === 'official' ? 'Chính thức' : 'Dự bị';
 
+      let uploadedPhotoUrl: string | null = null;
+      if (selectedPhotoFile) {
+        setUploadingPhoto(true);
+        const uploaded = await uploadMemberPhotoToDrive({
+          file: selectedPhotoFile,
+          teamId: currentTeam.id,
+          teamName: currentTeam.name,
+          memberId: targetUserId,
+          memberName: savedName,
+          userId: regCodeVal,
+        });
+        uploadedPhotoUrl = uploaded.viewUrl;
+        setUploadingPhoto(false);
+      }
+
       await api.joinTeam({
         teamId: currentTeam.id,
         userId: regCodeVal,
@@ -317,6 +384,7 @@ export const JoinTeam: React.FC<JoinTeamProps> = ({
         role,
         bibNumber: athleteInfo.so_bib || null,
         passcode: passcode.trim(),
+        photoUrl: uploadedPhotoUrl,
       });
 
       // Làm mới dữ liệu tổng để cập nhật ngay số lượng thành viên trong đội
@@ -333,6 +401,7 @@ export const JoinTeam: React.FC<JoinTeamProps> = ({
       setAlreadyInTeamError(null);
       setFullName('');
       setRole('official');
+      handleClearPhoto();
       setAddedRunners((prev) => [savedName, ...prev]);
 
       setSuccessToast(
@@ -346,6 +415,7 @@ export const JoinTeam: React.FC<JoinTeamProps> = ({
     } catch (err: any) {
       setErrorMsg(err.message || 'Lỗi khi thêm VĐV vào đội. Vui lòng kiểm tra lại kết nối.');
     } finally {
+      setUploadingPhoto(false);
       setLoading(false);
     }
   };
@@ -768,6 +838,90 @@ export const JoinTeam: React.FC<JoinTeamProps> = ({
                   </div>
                 )}
               </div>
+              {/* Upload ảnh mặt trước CCCD / Passport */}
+              <div className="pt-2 space-y-2">
+                <label className="block text-xs font-semibold text-slate-700">
+                  Ảnh mặt trước CCCD / Passport
+                </label>
+
+                <input
+                  ref={photoInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/*"
+                  className="hidden"
+                  onChange={handlePhotoChange}
+                />
+
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                  <div className="flex items-start gap-2 text-xs text-blue-950 bg-blue-50/80 border border-blue-200 rounded-lg px-3 py-2">
+                    <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+                    <span className="leading-relaxed">
+                      <strong>Lưu ý:</strong> Chỉ cần tải lên{' '}
+                      <strong>01 ảnh mặt trước CCCD hoặc trang thông tin Passport</strong> (rõ nét để BTC đối chiếu).
+                    </span>
+                  </div>
+
+                  {selectedPhotoFile && photoPreviewUrl ? (
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3 rounded-lg border border-emerald-200">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <img
+                          src={photoPreviewUrl}
+                          alt="Ảnh mặt trước CCCD / Passport"
+                          className="w-16 h-12 rounded-md object-cover border border-slate-200 shrink-0 bg-slate-100"
+                        />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-emerald-800 flex items-center gap-1">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                            <span>Đã chọn ảnh xác nhận</span>
+                          </div>
+                          <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                            {selectedPhotoFile.name}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => photoInputRef.current?.click()}
+                          disabled={loading}
+                          className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition disabled:opacity-50"
+                        >
+                          <Camera className="w-3.5 h-3.5" />
+                          <span>Đổi ảnh</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleClearPhoto}
+                          disabled={loading}
+                          className="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition disabled:opacity-50"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                          <span>Xóa</span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => photoInputRef.current?.click()}
+                      disabled={loading}
+                      className="w-full py-4 px-4 rounded-xl border-2 border-dashed border-slate-300 hover:border-[#9f224e] bg-white hover:bg-rose-50/30 text-slate-600 hover:text-[#9f224e] transition flex flex-col items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <div className="w-9 h-9 rounded-full bg-[#9f224e]/10 text-[#9f224e] flex items-center justify-center">
+                        <Camera className="w-4 h-4" />
+                      </div>
+                      <span className="text-xs font-bold">
+                        Chọn hoặc chụp ảnh mặt trước CCCD / Passport
+                      </span>
+                      <span className="text-[11px] text-slate-400 flex items-center gap-1">
+                        <ImageIcon className="w-3 h-3" />
+                        <span>Hỗ trợ JPG, PNG, WEBP</span>
+                      </span>
+                    </button>
+                  )}
+                </div>
+              </div>
             </div>
           </div>
 
@@ -793,7 +947,10 @@ export const JoinTeam: React.FC<JoinTeamProps> = ({
               className="w-full sm:w-auto px-6 py-2.5 rounded-lg bg-[#9f224e] hover:bg-[#851c41] text-white font-bold text-xs uppercase tracking-wider transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 shadow-sm"
             >
               {loading ? (
-                <span>Đang lưu VĐV...</span>
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>{uploadingPhoto ? 'Đang tải ảnh & lưu VĐV...' : 'Đang lưu VĐV...'}</span>
+                </>
               ) : (
                 <>
                   <Plus className="w-4 h-4" />

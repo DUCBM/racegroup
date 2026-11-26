@@ -320,7 +320,7 @@ export const EditTeam: React.FC<EditTeamProps> = ({
         return next;
       });
       setSuccessMsg(
-        `Đã tải lên ảnh cá nhân cho VĐV "${targetMember.full_name}" thành công!`
+        `Đã tải lên ảnh mặt trước CCCD / Passport cho VĐV "${targetMember.full_name}" thành công!`
       );
       setTimeout(() => setSuccessMsg(null), 5000);
       if (onRefreshData) await onRefreshData();
@@ -762,7 +762,7 @@ export const EditTeam: React.FC<EditTeamProps> = ({
                       : 'bg-amber-50 border-amber-200 text-amber-800'
                   }`}
                 >
-                  Ảnh xác nhận: {uploadedPhotoCount}/{currentTeamMembers.length}
+                  Ảnh CCCD / Passport: {uploadedPhotoCount}/{currentTeamMembers.length}
                 </span>
               </div>
 
@@ -804,6 +804,15 @@ export const EditTeam: React.FC<EditTeamProps> = ({
               </div>
             </div>
 
+            {/* Lưu ý rõ quy định ảnh CCCD / Passport */}
+            <div className="px-4 sm:px-5 py-3 bg-blue-50/80 border-b border-blue-200 text-xs text-blue-950 flex items-start gap-2.5">
+              <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+              <div className="leading-relaxed">
+                <strong>Lưu ý upload ảnh xác nhận:</strong> Mỗi thành viên chỉ cần tải lên{' '}
+                <strong>01 ảnh mặt trước CCCD hoặc trang thông tin Passport</strong> (rõ nét để BTC đối chiếu).
+              </div>
+            </div>
+
             {filteredMembers.length === 0 ? (
               <div className="p-12 text-center text-slate-400 text-xs space-y-2">
                 <Users className="w-8 h-8 mx-auto text-slate-300" />
@@ -820,7 +829,12 @@ export const EditTeam: React.FC<EditTeamProps> = ({
                       <th className="py-3 px-4">Cự ly</th>
                       <th className="py-3 px-4">Số BIB</th>
                       <th className="py-3 px-4">Vai trò hiện tại</th>
-                      <th className="py-3 px-4 text-center">Ảnh cá nhân</th>
+                      <th className="py-3 px-4 text-center">
+                        <div>CCCD / Passport</div>
+                        <div className="text-[10px] font-medium text-slate-500 normal-case">
+                          (Chỉ mặt trước)
+                        </div>
+                      </th>
                       <th className="py-3 px-4 text-center">Nâng / Hạ vai trò</th>
                       <th className="py-3 px-4 text-right">Loại VĐV</th>
                     </tr>
@@ -890,7 +904,7 @@ export const EditTeam: React.FC<EditTeamProps> = ({
                                     setPhotoPreviewMember(m);
                                   }}
                                   className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-bold cursor-pointer transition"
-                                  title="Xem ảnh cá nhân đã nộp"
+                                  title="Xem ảnh mặt trước CCCD / Passport đã nộp"
                                 >
                                   {!brokenThumbs[m.id] && getDriveThumbnailUrl(m.photo_url, 120) ? (
                                     <img
@@ -912,7 +926,7 @@ export const EditTeam: React.FC<EditTeamProps> = ({
                                   onClick={() => handleTriggerPhotoUpload(m)}
                                   disabled={Boolean(uploadingMemberId)}
                                   className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition disabled:opacity-50"
-                                  title="Upload lại ảnh khác"
+                                  title="Upload lại ảnh mặt trước CCCD / Passport khác"
                                 >
                                   <Camera className="w-3 h-3" />
                                   <span>Đổi ảnh</span>
@@ -924,7 +938,7 @@ export const EditTeam: React.FC<EditTeamProps> = ({
                                 onClick={() => handleTriggerPhotoUpload(m)}
                                 disabled={Boolean(uploadingMemberId)}
                                 className="px-2.5 py-1.5 rounded-lg bg-[#9f224e]/10 hover:bg-[#9f224e] text-[#9f224e] hover:text-white border border-[#9f224e]/30 hover:border-[#9f224e] text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition active:scale-95 disabled:opacity-50"
-                                title="Upload ảnh cá nhân cho VĐV này"
+                                title="Chỉ cần upload ảnh mặt trước CCCD hoặc Passport"
                               >
                                 <Camera className="w-3 h-3" />
                                 <span>Upload ảnh</span>
@@ -1209,7 +1223,7 @@ export const EditTeam: React.FC<EditTeamProps> = ({
             <div className="p-4 bg-slate-900 text-white flex items-center justify-between">
               <div className="min-w-0">
                 <div className="text-[11px] uppercase tracking-wider text-slate-400 font-bold">
-                  Ảnh cá nhân xác nhận BTC
+                  Ảnh mặt trước CCCD / Passport
                 </div>
                 <h3 className="text-sm font-black truncate">{photoPreviewMember.full_name}</h3>
               </div>
@@ -1234,7 +1248,7 @@ export const EditTeam: React.FC<EditTeamProps> = ({
                 ) : (
                   <div className="p-6 text-center space-y-2 text-xs text-slate-500">
                     <ImageIcon className="w-8 h-8 text-slate-400 mx-auto" />
-                    <p>Đã ghi nhận ảnh cá nhân cho BTC xác nhận.</p>
+                    <p>Đã ghi nhận ảnh mặt trước CCCD / Passport cho BTC xác nhận.</p>
                   </div>
                 )}
               </div>
