@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Team, TeamMember, UserSession, TeamStatus } from '../../types';
-import { calculateQuota, canSwitchRole, countMembersWithPhoto, isTeamCompleted } from '../../utils/rules';
+import { calculateQuota, canSwitchRole, countMembersWithPhoto, hasFullOfficialSquad, isTeamCompleted } from '../../utils/rules';
 import { api } from '../../lib/database';
 import {
   getDriveThumbnailUrl,
@@ -245,7 +245,7 @@ export const EditTeam: React.FC<EditTeamProps> = ({
         newStatus === 'recruiting'
           ? 'Đang gom quân'
           : newStatus === 'completed'
-          ? 'Đã đủ 18 người'
+          ? 'Đã hoàn thành (15/15 CT & đủ ảnh)'
           : 'Đã khóa sổ';
       setSuccessMsg(`Đã cập nhật trạng thái nhóm thành "${label}".`);
       setTimeout(() => setSuccessMsg(null), 3000);
@@ -455,7 +455,7 @@ export const EditTeam: React.FC<EditTeamProps> = ({
                     </span>
                     {(() => {
                       const teamCompleted = isTeamCompleted(currentTeamMembers);
-                      const fullMissingPhotos = quota.total >= 18 && !teamCompleted;
+                      const fullMissingPhotos = hasFullOfficialSquad(currentTeamMembers) && !teamCompleted;
                       return (
                         <span
                           className={`text-[11px] px-2.5 py-0.5 rounded-full font-bold border ${
@@ -469,10 +469,10 @@ export const EditTeam: React.FC<EditTeamProps> = ({
                           {currentTeam.status === 'locked'
                             ? 'Đã khóa sổ'
                             : teamCompleted
-                            ? 'Đã hoàn thành (18/18 & đủ ảnh)'
+                            ? `Đã hoàn thành (15/15 CT${quota.reserveCount > 0 ? ` + ${quota.reserveCount} DB` : ''} & đủ ảnh)`
                             : fullMissingPhotos
-                            ? `Đủ 18 VĐV • Thiếu ảnh (${uploadedPhotoCount}/18)`
-                            : `Đang tuyển (${quota.total}/18 VĐV • Ảnh: ${uploadedPhotoCount}/${quota.total})`}
+                            ? `Đủ 15/15 CT • Thiếu ảnh (${uploadedPhotoCount}/${quota.total})`
+                            : `Đang tuyển (${quota.officialCount}/15 CT${quota.reserveCount > 0 ? ` + ${quota.reserveCount} DB` : ''} • Ảnh: ${uploadedPhotoCount}/${quota.total})`}
                         </span>
                       );
                     })()}
@@ -577,7 +577,7 @@ export const EditTeam: React.FC<EditTeamProps> = ({
 
                     {(() => {
                       const teamCompleted = isTeamCompleted(currentTeamMembers);
-                      const fullMissingPhotos = quota.total >= 18 && !teamCompleted;
+                      const fullMissingPhotos = hasFullOfficialSquad(currentTeamMembers) && !teamCompleted;
                       return (
                         <span
                           className={`text-xs px-2.5 py-0.5 rounded-full font-bold border ${
@@ -591,10 +591,10 @@ export const EditTeam: React.FC<EditTeamProps> = ({
                           {currentTeam.status === 'locked'
                             ? 'Đã khóa sổ'
                             : teamCompleted
-                            ? 'Đã hoàn thành (18/18 & đủ ảnh)'
+                            ? `Đã hoàn thành (15/15 CT${quota.reserveCount > 0 ? ` + ${quota.reserveCount} DB` : ''} & đủ ảnh)`
                             : fullMissingPhotos
-                            ? `Đủ 18 VĐV • Thiếu ảnh (${uploadedPhotoCount}/18)`
-                            : `Đang tuyển (${quota.total}/18 VĐV • Ảnh: ${uploadedPhotoCount}/${quota.total})`}
+                            ? `Đủ 15/15 CT • Thiếu ảnh (${uploadedPhotoCount}/${quota.total})`
+                            : `Đang tuyển (${quota.officialCount}/15 CT${quota.reserveCount > 0 ? ` + ${quota.reserveCount} DB` : ''} • Ảnh: ${uploadedPhotoCount}/${quota.total})`}
                         </span>
                       );
                     })()}
@@ -618,18 +618,18 @@ export const EditTeam: React.FC<EditTeamProps> = ({
 
                 {/* Các nút hành động quản lý nhóm */}
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  {onNavigateToJoin && currentTeam.status === 'recruiting' && quota.total < 18 && (
+                  {onNavigateToJoin && currentTeam.status !== 'locked' && quota.total < 18 && (
                     <button
                       onClick={() => onNavigateToJoin(currentTeam.id)}
                       className="px-3.5 py-2 rounded-xl bg-[#9f224e] hover:bg-[#851c41] text-white text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 shadow-xs transition-all"
                     >
                       <UserPlus className="w-3.5 h-3.5" />
-                      <span>Thêm VĐV</span>
+                      <span>{hasFullOfficialSquad(currentTeamMembers) ? 'Thêm dự bị' : 'Thêm VĐV'}</span>
                     </button>
                   )}
 
                   {/* Toggle Trạng thái Khóa sổ / Mở gom quân */}
-                  {currentTeam.status === 'recruiting' ? (
+                  {currentTeam.status !== 'locked' ? (
                     <button
                       type="button"
                       onClick={() => handleUpdateStatus('locked')}
@@ -642,7 +642,9 @@ export const EditTeam: React.FC<EditTeamProps> = ({
                   ) : (
                     <button
                       type="button"
-                      onClick={() => handleUpdateStatus('recruiting')}
+                      onClick={() =>
+                        handleUpdateStatus(isTeamCompleted(currentTeamMembers) ? 'completed' : 'recruiting')
+                      }
                       disabled={statusLoading}
                       className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold uppercase tracking-wide flex items-center gap-1.5 transition-colors cursor-pointer"
                     >
@@ -676,13 +678,18 @@ export const EditTeam: React.FC<EditTeamProps> = ({
               <div className="flex items-center gap-2">
                 <Trophy className="w-4 h-4 text-[#9f224e]" />
                 <h3 className="text-sm font-bold uppercase tracking-wide text-slate-900">
-                  Chỉ Tiêu Cơ Cấu 18 Vận Động Viên Theo Điều Lệ
+                  Chỉ Tiêu Đội Hình (15 Chính Thức Bắt Buộc + 3 Dự Bị Tùy Chọn)
                 </h3>
               </div>
               <div className="text-xs font-semibold text-slate-600">
-                Tổng quân số:{' '}
-                <span className="font-mono text-base font-black text-[#9f224e]">{quota.total}</span>
-                <span className="text-slate-400">/18 VĐV</span>
+                Chính thức:{' '}
+                <span className="font-mono text-base font-black text-[#9f224e]">{quota.officialCount}</span>
+                <span className="text-slate-400">/15</span>
+                {quota.reserveCount > 0 && (
+                  <span className="ml-2 text-slate-500 font-medium">
+                    (+{quota.reserveCount}/3 dự bị)
+                  </span>
+                )}
               </div>
             </div>
 
@@ -711,7 +718,7 @@ export const EditTeam: React.FC<EditTeamProps> = ({
               </div>
 
               <div className="p-3.5 rounded-xl bg-sky-50/70 border border-sky-200">
-                <div className="text-xs font-semibold text-sky-900">Nam dự bị</div>
+                <div className="text-xs font-semibold text-sky-900">Nam dự bị (tùy chọn)</div>
                 <div className="text-xl font-black text-sky-950 font-mono mt-0.5">
                   {quota.reserveMale}
                   <span className="text-xs font-medium text-sky-600">/2</span>
@@ -722,7 +729,7 @@ export const EditTeam: React.FC<EditTeamProps> = ({
               </div>
 
               <div className="p-3.5 rounded-xl bg-pink-50/70 border border-pink-200">
-                <div className="text-xs font-semibold text-pink-900">Nữ dự bị</div>
+                <div className="text-xs font-semibold text-pink-900">Nữ dự bị (tùy chọn)</div>
                 <div className="text-xl font-black text-pink-950 font-mono mt-0.5">
                   {quota.reserveFemale}
                   <span className="text-xs font-medium text-pink-600">/1</span>
@@ -781,7 +788,7 @@ export const EditTeam: React.FC<EditTeamProps> = ({
               <div className="flex flex-wrap items-center gap-2.5">
                 <Users className="w-4 h-4 text-[#9f224e]" />
                 <h3 className="text-sm font-bold uppercase tracking-wide text-slate-900">
-                  Danh Sách VĐV Trong Nhóm ({currentTeamMembers.length}/18)
+                  Danh Sách VĐV Trong Nhóm ({currentTeamMembers.length} VĐV • {quota.officialCount}/15 CT)
                 </h3>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${

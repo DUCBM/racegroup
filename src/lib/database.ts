@@ -616,6 +616,8 @@ export const api = {
 
       if (teamNowCompleted && team.status === 'recruiting') {
         await supabase.from('teams').update({ status: 'completed' }).eq('id', teamId);
+      } else if (!teamNowCompleted && team.status === 'completed') {
+        await supabase.from('teams').update({ status: 'recruiting' }).eq('id', teamId);
       }
       return newMember;
     }
@@ -629,6 +631,13 @@ export const api = {
       const t = teams.find((item) => item.id === teamId);
       if (t) {
         t.status = 'completed';
+        saveLocalTeams(teams);
+      }
+    } else if (!teamNowCompleted && team.status === 'completed') {
+      const teams = loadLocalTeams();
+      const t = teams.find((item) => item.id === teamId);
+      if (t) {
+        t.status = 'recruiting';
         saveLocalTeams(teams);
       }
     }
@@ -666,19 +675,24 @@ export const api = {
         }
       }
 
-      // Kiểm tra lại sĩ số còn lại của đội trên Supabase: nếu < 18 và đội đang completed -> chuyển về recruiting
-      const { count } = await supabase
-        .from('team_members')
-        .select('id', { count: 'exact', head: true })
-        .eq('team_id', teamId);
-
-      if (typeof count === 'number' && count < 18) {
-        await supabase
-          .from('teams')
-          .update({ status: 'recruiting' })
-          .eq('id', teamId)
-          .eq('status', 'completed');
-      }
+      // Kiểm tra lại điều kiện hoàn thành (đủ 15 chính thức & 100% ảnh) sau khi loại thành viên
+      try {
+        const remainingMembers = await this.getTeamMembers(teamId);
+        const stillCompleted = isTeamCompleted(remainingMembers);
+        if (stillCompleted) {
+          await supabase
+            .from('teams')
+            .update({ status: 'completed' })
+            .eq('id', teamId)
+            .eq('status', 'recruiting');
+        } else {
+          await supabase
+            .from('teams')
+            .update({ status: 'recruiting' })
+            .eq('id', teamId)
+            .eq('status', 'completed');
+        }
+      } catch {}
 
       // Đồng bộ xóa trong localStorage nếu có cache
       try {
@@ -696,10 +710,14 @@ export const api = {
     saveLocalMembers(filtered);
 
     const remaining = filtered.filter((m) => m.team_id === teamId);
-    if (remaining.length < 18) {
-      const teams = loadLocalTeams();
-      const t = teams.find((item) => item.id === teamId);
-      if (t && t.status === 'completed') {
+    const stillCompleted = isTeamCompleted(remaining);
+    const teams = loadLocalTeams();
+    const t = teams.find((item) => item.id === teamId);
+    if (t) {
+      if (stillCompleted && t.status === 'recruiting') {
+        t.status = 'completed';
+        saveLocalTeams(teams);
+      } else if (!stillCompleted && t.status === 'completed') {
         t.status = 'recruiting';
         saveLocalTeams(teams);
       }

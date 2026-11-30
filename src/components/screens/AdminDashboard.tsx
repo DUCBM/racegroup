@@ -6,7 +6,7 @@ import {
   SheetRunner,
 } from '../../lib/googleSheets';
 import * as XLSX from 'xlsx';
-import { calculateQuota, countMembersWithPhoto, isTeamCompleted } from '../../utils/rules';
+import { calculateQuota, countMembersWithPhoto, hasFullOfficialSquad, isTeamCompleted } from '../../utils/rules';
 import {
   ShieldAlert,
   Search,
@@ -212,6 +212,7 @@ export function AdminDashboard({
       const teamMems = members.filter((m) => m.team_id === team.id);
       const quota = calculateQuota(teamMems);
       const photoCount = countMembersWithPhoto(teamMems);
+      const fullOfficial = hasFullOfficialSquad(teamMems);
       const teamCompleted = isTeamCompleted(teamMems);
 
       // Validate each member against sheet data
@@ -242,6 +243,7 @@ export function AdminDashboard({
         members: analyzedMembers,
         quota,
         photoCount,
+        fullOfficial,
         isCompleted: teamCompleted,
         warningCount,
       };
@@ -373,13 +375,14 @@ export function AdminDashboard({
 
     // Xuất theo filter trạng thái (sử dụng filteredTeams)
     filteredTeams.forEach((team) => {
+      const reserveSuffix = team.quota.reserveCount > 0 ? ` + ${team.quota.reserveCount} DB` : '';
       const teamStatusLabel = team.isCompleted
-        ? 'Hoàn thành (18/18 & đủ ảnh)'
-        : team.quota.total >= 18
-        ? `Đủ 18 VĐV - Thiếu ảnh (${team.photoCount}/18)`
+        ? `Hoàn thành (15/15 CT${reserveSuffix} & đủ ảnh)`
+        : team.fullOfficial
+        ? `Đủ 15/15 CT${reserveSuffix} - Thiếu ảnh (${team.photoCount}/${team.quota.total})`
         : team.photoCount < team.quota.total
-        ? `Đang tuyển (${team.quota.total}/18 VĐV - Thiếu ảnh ${team.photoCount}/${team.quota.total})`
-        : `Đang tuyển (${team.quota.total}/18 VĐV - Đủ ảnh ${team.photoCount}/${team.quota.total})`;
+        ? `Đang tuyển (${team.quota.officialCount}/15 CT${reserveSuffix} - Thiếu ảnh ${team.photoCount}/${team.quota.total})`
+        : `Đang tuyển (${team.quota.officialCount}/15 CT${reserveSuffix} - Đủ ảnh ${team.photoCount}/${team.quota.total})`;
 
       const teamUserId = String(team.user_id || '').trim();
       const cleanCaptainName = (team.captain_name || '').trim().toLowerCase();
@@ -463,9 +466,9 @@ export function AdminDashboard({
     // Tên file theo bộ lọc trạng thái
     const statusText =
       selectedStatus === 'completed'
-        ? '_Du_18_VDV'
+        ? '_Hoan_Thanh_15CT'
         : selectedStatus === 'recruiting'
-        ? '_Dang_Tuyen'
+        ? '_Chua_Hoan_Thanh'
         : '_Tat_Ca';
 
     const dateStr = new Date().toISOString().slice(0, 10);
@@ -608,7 +611,7 @@ export function AdminDashboard({
           <p className="text-xs font-medium text-slate-500">Đội đã hoàn thành</p>
           <p className="text-2xl font-black text-emerald-600 mt-1">{stats.completedTeams}</p>
           <p className="text-[11px] text-slate-500 mt-0.5">
-            Đủ 18 VĐV & 18/18 ảnh • {stats.totalTeams - stats.completedTeams} đội chưa xong
+            Đủ 15/15 chính thức & đủ ảnh • {stats.totalTeams - stats.completedTeams} đội chưa xong
           </p>
         </div>
 
@@ -707,7 +710,7 @@ export function AdminDashboard({
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
               >
-                {st === 'all' ? 'Tất cả' : st === 'completed' ? 'Hoàn thành (18/18 & đủ ảnh)' : 'Chưa hoàn thành'}
+                {st === 'all' ? 'Tất cả' : st === 'completed' ? 'Hoàn thành (15/15 CT & đủ ảnh)' : 'Chưa hoàn thành'}
               </button>
             ))}
           </div>
@@ -802,7 +805,7 @@ export function AdminDashboard({
           {filteredTeams.map((team, idx) => {
             const isExpanded = expandedTeamIds.has(team.id);
             const isCompleted = team.isCompleted;
-            const fullMissingPhotos = team.quota.total >= 18 && !isCompleted;
+            const fullMissingPhotos = team.fullOfficial && !isCompleted;
 
             return (
               <div
@@ -842,15 +845,15 @@ export function AdminDashboard({
                         {isCompleted ? (
                           <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 flex items-center gap-1">
                             <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                            Đã hoàn thành (18/18 & đủ ảnh)
+                            Đã hoàn thành (15/15 CT{team.quota.reserveCount > 0 ? ` + ${team.quota.reserveCount} DB` : ''} & đủ ảnh {team.photoCount}/{team.quota.total})
                           </span>
                         ) : fullMissingPhotos ? (
                           <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">
-                            Đủ 18 VĐV • Thiếu ảnh ({team.photoCount}/18)
+                            Đủ 15/15 CT • Thiếu ảnh ({team.photoCount}/{team.quota.total})
                           </span>
                         ) : (
                           <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">
-                            Đang tuyển ({team.quota.total}/18 VĐV • Ảnh: {team.photoCount}/{team.quota.total})
+                            Đang tuyển ({team.quota.officialCount}/15 CT{team.quota.reserveCount > 0 ? ` + ${team.quota.reserveCount} DB` : ''} • Ảnh: {team.photoCount}/{team.quota.total})
                           </span>
                         )}
 

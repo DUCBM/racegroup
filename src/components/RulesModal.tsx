@@ -144,19 +144,19 @@ export const RulesModal: React.FC<RulesModalProps> = ({ isOpen, onClose }) => {
                 </p>
               </div>
 
-              {/* Box Quy chuẩn 18 VĐV */}
+              {/* Box Quy chuẩn Đội hình */}
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 font-bold text-slate-900 text-base">
                     <Users className="w-5 h-5 text-[#9f224e]" />
-                    <span>Cơ cấu bắt buộc: 18 Thành viên / Đội</span>
+                    <span>Cơ cấu đội: 15 Chính thức (Bắt buộc) + Tối đa 03 Dự bị</span>
                   </div>
                   <span className="text-[#9f224e] font-bold bg-rose-100/70 border border-rose-200 px-2.5 py-1 rounded-full text-xs">
-                    15 Chính thức + 03 Dự bị
+                    15 Chính thức + 0~3 Dự bị
                   </span>
                 </div>
                 <p className="text-xs text-slate-600">
-                  Cơ cấu giới tính là bắt buộc, áp dụng cho cả hai nội dung (Đồng đội 42km và Đồng đội 21km):
+                  Đội chỉ cần đủ <strong>15 thành viên chính thức (10 Nam + 5 Nữ)</strong> và upload đủ ảnh xác nhận là được tính hoàn thành. Thành viên dự bị (tối đa 3 người) là <strong>không bắt buộc</strong>:
                 </p>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
@@ -168,20 +168,20 @@ export const RulesModal: React.FC<RulesModalProps> = ({ isOpen, onClose }) => {
                         15 Thành Viên Chính Thức
                       </span>
                       <span className="text-xs bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded font-semibold">
-                        Tính điểm thi đấu
+                        Bắt buộc • Tính điểm
                       </span>
                     </div>
                     <ul className="space-y-2 text-xs md:text-sm text-slate-700">
                       <li className="flex justify-between items-center py-1 border-b border-slate-100">
                         <span>• VĐV Nam chính thức:</span>
                         <strong className="text-slate-900 font-bold bg-slate-100 px-2.5 py-0.5 rounded">
-                          Cố định 10 Nam
+                          Bắt buộc 10 Nam
                         </strong>
                       </li>
                       <li className="flex justify-between items-center py-1">
                         <span>• VĐV Nữ chính thức:</span>
                         <strong className="text-slate-900 font-bold bg-slate-100 px-2.5 py-0.5 rounded">
-                          Cố định 05 Nữ
+                          Bắt buộc 05 Nữ
                         </strong>
                       </li>
                     </ul>
@@ -192,23 +192,23 @@ export const RulesModal: React.FC<RulesModalProps> = ({ isOpen, onClose }) => {
                     <div className="flex items-center justify-between font-bold text-slate-900 border-b border-slate-100 pb-2">
                       <span className="flex items-center gap-1.5 text-amber-700">
                         <CheckCircle2 className="w-5 h-5 text-amber-600" />
-                        03 Thành Viên Dự Bị
+                        Tối Đa 03 Thành Viên Dự Bị
                       </span>
                       <span className="text-xs bg-amber-50 text-amber-700 px-2 py-0.5 rounded font-semibold">
-                        Thay thế cùng giới tính
+                        Không bắt buộc
                       </span>
                     </div>
                     <ul className="space-y-2 text-xs md:text-sm text-slate-700">
                       <li className="flex justify-between items-center py-1 border-b border-slate-100">
                         <span>• VĐV Nam dự bị:</span>
                         <strong className="text-slate-900 font-bold bg-slate-100 px-2.5 py-0.5 rounded">
-                          Cố định 02 Nam
+                          Tối đa 02 Nam
                         </strong>
                       </li>
                       <li className="flex justify-between items-center py-1">
                         <span>• VĐV Nữ dự bị:</span>
                         <strong className="text-slate-900 font-bold bg-slate-100 px-2.5 py-0.5 rounded">
-                          Cố định 01 Nữ
+                          Tối đa 01 Nữ
                         </strong>
                       </li>
                     </ul>

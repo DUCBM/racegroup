@@ -1,6 +1,8 @@
 import { MemberGender, MemberRole, TeamMember, TeamQuotaBreakdown } from '../types';
 
 export const MAX_TOTAL = 18;
+export const MAX_OFFICIAL = 15;
+export const MAX_RESERVE = 3;
 export const MAX_OFFICIAL_MALE = 10;
 export const MAX_OFFICIAL_FEMALE = 5;
 export const MAX_RESERVE_MALE = 2;
@@ -93,10 +95,21 @@ export function countMembersWithPhoto(members: TeamMember[]): number {
 }
 
 /**
- * Một nhóm chỉ được coi là "Hoàn thành" khi đủ 18 VĐV VÀ toàn bộ 18 VĐV đều đã upload ảnh xác nhận
+ * Kiểm tra đội đã đủ 15 thành viên chính thức (10 Nam + 5 Nữ) hay chưa.
+ * Thành viên dự bị (tối đa 3 người) là tùy chọn, không bắt buộc.
+ */
+export function hasFullOfficialSquad(members: TeamMember[]): boolean {
+  const quota = calculateQuota(members);
+  return quota.officialMale >= MAX_OFFICIAL_MALE && quota.officialFemale >= MAX_OFFICIAL_FEMALE;
+}
+
+/**
+ * Một nhóm được coi là "Hoàn thành" khi đủ 15 VĐV chính thức (10 Nam + 5 Nữ)
+ * VÀ toàn bộ thành viên hiện có trong nhóm đều đã upload ảnh xác nhận (CCCD / Passport).
+ * Việc thêm tối đa 3 VĐV dự bị là tùy chọn (không bắt buộc).
  */
 export function isTeamCompleted(members: TeamMember[]): boolean {
-  if (members.length < MAX_TOTAL) return false;
+  if (!hasFullOfficialSquad(members)) return false;
   return countMembersWithPhoto(members) >= members.length;
 }
 

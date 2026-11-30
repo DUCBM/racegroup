@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Team, TeamMember, TeamCategory, TeamStatus, ActiveScreen } from '../../types';
-import { calculateQuota, countMembersWithPhoto, isTeamCompleted } from '../../utils/rules';
+import { calculateQuota, countMembersWithPhoto, hasFullOfficialSquad, isTeamCompleted } from '../../utils/rules';
 import { api } from '../../lib/database';
 import {
   Trophy,
@@ -92,7 +92,7 @@ ALTER TABLE public.marathon_registrations DISABLE ROW LEVEL SECURITY;`;
             </h1>
 
             <p className="text-sm text-slate-600 leading-relaxed">
-              Theo dõi và quản lý chỉ tiêu 18 thành viên: 15 Chính thức (10 Nam + 5 Nữ) và 3 Dự bị (2 Nam + 1 Nữ) cho cự ly 42km & 21km.
+              Hoàn thành đội hình với 15 VĐV Chính thức (10 Nam + 5 Nữ) & đủ ảnh xác nhận. Có thể bổ sung tối đa 3 VĐV Dự bị (2 Nam + 1 Nữ, không bắt buộc) cho cự ly 42km & 21km.
             </p>
           </div>
 
@@ -256,8 +256,8 @@ ALTER TABLE public.marathon_registrations DISABLE ROW LEVEL SECURITY;`;
             className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs text-slate-700 focus:outline-none focus:border-[#9f224e] font-medium"
           >
             <option value="all">Tất cả trạng thái</option>
-            <option value="recruiting">Đang gom quân / Chưa đủ ảnh</option>
-            <option value="completed">✓ Đã hoàn thành (18/18 & đủ ảnh)</option>
+            <option value="recruiting">Đang gom quân / Chưa đủ 15 CT hoặc thiếu ảnh</option>
+            <option value="completed">✓ Đã hoàn thành (15/15 CT & đủ ảnh)</option>
             <option value="locked">Đã khóa sổ</option>
           </select>
         </div>
@@ -286,8 +286,9 @@ ALTER TABLE public.marathon_registrations DISABLE ROW LEVEL SECURITY;`;
             const teamMembers = members.filter((m) => m.team_id === team.id);
             const quota = calculateQuota(teamMembers);
             const photoCount = countMembersWithPhoto(teamMembers);
+            const fullOfficial = hasFullOfficialSquad(teamMembers);
             const isCompleted = isTeamCompleted(teamMembers);
-            const hasFullMembersMissingPhotos = quota.total >= 18 && !isCompleted;
+            const hasFullMembersMissingPhotos = fullOfficial && !isCompleted;
 
             const getStatusBadge = () => {
               if (team.status === 'locked') {
@@ -303,7 +304,7 @@ ALTER TABLE public.marathon_registrations DISABLE ROW LEVEL SECURITY;`;
                 return (
                   <span className="text-[11px] px-2.5 py-0.5 rounded-full font-bold bg-emerald-100 border border-emerald-300 text-emerald-800 flex items-center gap-1 shadow-2xs">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                    Đã hoàn thành (18/18 & đủ ảnh)
+                    Đã hoàn thành (15/15 CT{quota.reserveCount > 0 ? ` + ${quota.reserveCount} DB` : ''} & đủ ảnh)
                   </span>
                 );
               }
@@ -312,14 +313,14 @@ ALTER TABLE public.marathon_registrations DISABLE ROW LEVEL SECURITY;`;
                 return (
                   <span className="text-[11px] px-2.5 py-0.5 rounded-full font-bold bg-amber-100 border border-amber-300 text-amber-800 flex items-center gap-1">
                     <AlertTriangle className="w-3 h-3 text-amber-600" />
-                    Đủ 18 VĐV • Thiếu ảnh ({photoCount}/18)
+                    Đủ 15/15 CT • Thiếu ảnh ({photoCount}/{quota.total})
                   </span>
                 );
               }
 
               return (
                 <span className="text-[11px] px-2.5 py-0.5 rounded-full font-bold bg-amber-100 border border-amber-200 text-amber-800 flex items-center gap-1">
-                  Đang tuyển ({quota.total}/18 VĐV • Ảnh: {photoCount}/{quota.total})
+                  Đang tuyển ({quota.officialCount}/15 CT{quota.reserveCount > 0 ? ` + ${quota.reserveCount} DB` : ''} • Ảnh: {photoCount}/{quota.total})
                 </span>
               );
             };
@@ -352,21 +353,26 @@ ALTER TABLE public.marathon_registrations DISABLE ROW LEVEL SECURITY;`;
                     </p>
                   </div>
 
-                  {/* Tiến độ số lượng 18 VĐV */}
+                  {/* Tiến độ đội hình: 15 Chính thức (bắt buộc) + tối đa 3 Dự bị */}
                   <div className={`p-3 rounded-lg border space-y-2 ${isCompleted ? 'bg-emerald-50/40 border-emerald-200' : 'bg-slate-50 border-slate-100'}`}>
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-slate-600 font-medium flex items-center gap-1">
-                        <Users className="w-3.5 h-3.5 text-[#9f224e]" /> Tiến độ thành viên:
+                        <Users className="w-3.5 h-3.5 text-[#9f224e]" /> Chính thức:
                       </span>
                       {isCompleted ? (
                         <span className="font-mono font-bold text-emerald-700 text-sm flex items-center gap-1">
                           <Check className="w-3.5 h-3.5 text-emerald-600" />
-                          <span>18/18 VĐV</span>
+                          <span>15/15 CT{quota.reserveCount > 0 ? ` (+${quota.reserveCount} DB)` : ''}</span>
                         </span>
                       ) : (
                         <span className="font-mono font-bold text-slate-900 text-sm">
-                          {quota.total}
-                          <span className="text-xs text-slate-400 font-normal">/18 VĐV</span>
+                          {quota.officialCount}
+                          <span className="text-xs text-slate-400 font-normal">/15 CT</span>
+                          {quota.reserveCount > 0 && (
+                            <span className="text-xs text-slate-500 font-normal ml-1">
+                              (+{quota.reserveCount} DB)
+                            </span>
+                          )}
                         </span>
                       )}
                     </div>
@@ -386,12 +392,12 @@ ALTER TABLE public.marathon_registrations DISABLE ROW LEVEL SECURITY;`;
                       <div
                         style={{ width: `${(quota.reserveMale / 18) * 100}%` }}
                         className="bg-sky-400 h-full"
-                        title={`Nam dự bị: ${quota.reserveMale}/2`}
+                        title={`Nam dự bị (tùy chọn): ${quota.reserveMale}/2`}
                       />
                       <div
                         style={{ width: `${(quota.reserveFemale / 18) * 100}%` }}
                         className="bg-pink-400 h-full"
-                        title={`Nữ dự bị: ${quota.reserveFemale}/1`}
+                        title={`Nữ dự bị (tùy chọn): ${quota.reserveFemale}/1`}
                       />
                     </div>
 
@@ -405,11 +411,10 @@ ALTER TABLE public.marathon_registrations DISABLE ROW LEVEL SECURITY;`;
                         {quota.officialCount >= 15 && <Check className="w-3 h-3 text-emerald-600 inline" />}
                       </div>
                       <div className="text-right flex items-center justify-end gap-1">
-                        <span>Dự bị:</span>{' '}
-                        <span className={`font-mono font-semibold ${quota.reserveCount >= 3 ? 'text-emerald-700' : 'text-slate-800'}`}>
+                        <span>Dự bị (tùy chọn):</span>{' '}
+                        <span className={`font-mono font-semibold ${quota.reserveCount > 0 ? 'text-slate-800' : 'text-slate-500'}`}>
                           {quota.reserveCount}/3
                         </span>
-                        {quota.reserveCount >= 3 && <Check className="w-3 h-3 text-emerald-600 inline" />}
                       </div>
                     </div>
 
@@ -417,12 +422,12 @@ ALTER TABLE public.marathon_registrations DISABLE ROW LEVEL SECURITY;`;
                     {isCompleted ? (
                       <div className="pt-1.5 mt-0.5 border-t border-emerald-200/70 flex items-center justify-center gap-1.5 text-[11px] font-bold text-emerald-800">
                         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>Đã hoàn thành 100% đội hình & đủ 18/18 ảnh</span>
+                        <span>Đã hoàn thành 15/15 chính thức & đủ {photoCount}/{quota.total} ảnh</span>
                       </div>
                     ) : hasFullMembersMissingPhotos ? (
                       <div className="pt-1.5 mt-0.5 border-t border-amber-200/80 flex items-center justify-center gap-1.5 text-[11px] font-semibold text-amber-800">
                         <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                        <span>Đã đủ 18/18 VĐV • Cần đủ ảnh ({photoCount}/18) để hoàn thành</span>
+                        <span>Đã đủ 15/15 CT • Cần đủ ảnh ({photoCount}/{quota.total}) để hoàn thành</span>
                       </div>
                     ) : quota.total > 0 ? (
                       <div className="pt-1.5 mt-0.5 border-t border-slate-200/70 flex items-center justify-between text-[11px] text-slate-500">

@@ -352,7 +352,7 @@ export const CreateTeam: React.FC<CreateTeamProps> = ({
                   )}
                 </div>
                 <p className="text-xs text-slate-500 pl-5">
-                  18 thành viên (15 chính thức + 3 dự bị). Áp dụng cho VĐV đăng ký cự ly 42KM.
+                  Hoàn thành khi đủ 15 chính thức (10 Nam, 5 Nữ) & đủ ảnh. Có thể thêm tối đa 3 dự bị (không bắt buộc). Áp dụng cho VĐV cự ly 42KM.
                 </p>
               </div>
 
@@ -384,7 +384,7 @@ export const CreateTeam: React.FC<CreateTeamProps> = ({
                   )}
                 </div>
                 <p className="text-xs text-slate-500 pl-5">
-                  18 thành viên (15 chính thức + 3 dự bị). Áp dụng cho VĐV đăng ký cự ly 21KM.
+                  Hoàn thành khi đủ 15 chính thức (10 Nam, 5 Nữ) & đủ ảnh. Có thể thêm tối đa 3 dự bị (không bắt buộc). Áp dụng cho VĐV cự ly 21KM.
                 </p>
               </div>
             </div>
@@ -404,7 +404,7 @@ export const CreateTeam: React.FC<CreateTeamProps> = ({
               </h2>
             </div>
             <span className="text-xs text-emerald-700 font-semibold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-              Suất 1/18
+              Suất 1/15 CT
             </span>
           </div>
 

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Team, TeamMember, UserSession, TeamStatus } from '../types';
-import { calculateQuota, countMembersWithPhoto, isTeamCompleted } from '../utils/rules';
+import { calculateQuota, countMembersWithPhoto, hasFullOfficialSquad, isTeamCompleted } from '../utils/rules';
 import { api } from '../lib/database';
 import {
   X,
@@ -37,8 +37,9 @@ export const TeamDetailModal: React.FC<TeamDetailModalProps> = ({
   const isCaptain = team.user_id === currentUser.id;
   const quota = calculateQuota(members);
   const photoCount = countMembersWithPhoto(members);
+  const fullOfficial = hasFullOfficialSquad(members);
   const completed = isTeamCompleted(members);
-  const missingPhotosOnFull = quota.total >= 18 && !completed;
+  const missingPhotosOnFull = fullOfficial && !completed;
 
   const [statusLoading, setStatusLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -53,7 +54,7 @@ export const TeamDetailModal: React.FC<TeamDetailModalProps> = ({
         newStatus === 'recruiting'
           ? 'Đang tuyển quân'
           : newStatus === 'completed'
-          ? 'Đã hoàn thành (18/18 & đủ ảnh)'
+          ? 'Đã hoàn thành (15/15 CT & đủ ảnh)'
           : 'Đã khóa sổ';
       setSuccessMsg(`Đã cập nhật trạng thái đội: ${statusVN}`);
       setTimeout(() => setSuccessMsg(null), 3000);
@@ -67,9 +68,11 @@ export const TeamDetailModal: React.FC<TeamDetailModalProps> = ({
 
   const getStatusLabel = () => {
     if (team.status === 'locked') return 'Đã khóa sổ';
-    if (completed) return 'Đã hoàn thành (18/18 & đủ ảnh)';
-    if (missingPhotosOnFull) return `Đủ 18 VĐV • Thiếu ảnh (${photoCount}/18)`;
-    return `Đang tuyển (${quota.total}/18 VĐV • Ảnh: ${photoCount}/${quota.total})`;
+    if (completed) {
+      return `Đã hoàn thành (15/15 CT${quota.reserveCount > 0 ? ` + ${quota.reserveCount} DB` : ''} & đủ ảnh)`;
+    }
+    if (missingPhotosOnFull) return `Đủ 15/15 CT • Thiếu ảnh (${photoCount}/${quota.total})`;
+    return `Đang tuyển (${quota.officialCount}/15 CT${quota.reserveCount > 0 ? ` + ${quota.reserveCount} DB` : ''} • Ảnh: ${photoCount}/${quota.total})`;
   };
 
   return (
@@ -155,10 +158,10 @@ export const TeamDetailModal: React.FC<TeamDetailModalProps> = ({
                 {team.status === 'locked'
                   ? 'Đã khóa sổ danh sách'
                   : completed
-                  ? 'Đã hoàn thành (18/18 VĐV & đủ ảnh)'
+                  ? `Đã hoàn thành (15/15 CT${quota.reserveCount > 0 ? ` + ${quota.reserveCount} DB` : ''} & đủ ${photoCount}/${quota.total} ảnh)`
                   : missingPhotosOnFull
-                  ? `Đủ 18 VĐV • Thiếu ảnh (${photoCount}/18)`
-                  : `Đang tuyển (${quota.total}/18 VĐV • Ảnh: ${photoCount}/${quota.total} • còn ${18 - quota.total} suất)`}
+                  ? `Đủ 15/15 CT • Thiếu ảnh (${photoCount}/${quota.total})`
+                  : `Đang tuyển (${quota.officialCount}/15 CT${quota.reserveCount > 0 ? ` + ${quota.reserveCount} DB` : ''} • Ảnh: ${photoCount}/${quota.total} • còn ${15 - quota.officialCount} suất CT)`}
               </strong>
             </div>
 
@@ -176,7 +179,7 @@ export const TeamDetailModal: React.FC<TeamDetailModalProps> = ({
                 </button>
               )}
 
-              {team.status === 'recruiting' && quota.total < 18 && (
+              {team.status !== 'locked' && quota.total < 18 && (
                 <button
                   onClick={() => {
                     onClose();
@@ -185,7 +188,7 @@ export const TeamDetailModal: React.FC<TeamDetailModalProps> = ({
                   className="px-3.5 py-1.5 rounded-lg bg-[#9f224e] hover:bg-[#851c41] text-white text-xs font-bold uppercase transition-all flex items-center gap-1.5"
                 >
                   <UserPlus className="w-3.5 h-3.5" />
-                  Tham gia nhóm
+                  {fullOfficial ? 'Thêm dự bị' : 'Tham gia nhóm'}
                 </button>
               )}
 
@@ -213,11 +216,13 @@ export const TeamDetailModal: React.FC<TeamDetailModalProps> = ({
             </div>
           </div>
 
-          {/* Tiến độ chỉ tiêu 18 thành viên */}
+          {/* Tiến độ chỉ tiêu đội hình (15 Chính thức bắt buộc + 3 Dự bị không bắt buộc) */}
           <div className="space-y-3">
             <div className="flex items-center justify-between text-xs font-semibold">
-              <span className="text-slate-700">Chỉ tiêu cơ cấu thành viên thi đấu</span>
-              <span className="font-bold text-[#9f224e]">{quota.total}/18 VĐV</span>
+              <span className="text-slate-700">Chỉ tiêu cơ cấu thành viên (15 Chính thức + 3 Dự bị tùy chọn)</span>
+              <span className="font-bold text-[#9f224e]">
+                {quota.officialCount}/15 CT{quota.reserveCount > 0 ? ` (+${quota.reserveCount} DB)` : ''}
+              </span>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs text-center">
@@ -238,17 +243,17 @@ export const TeamDetailModal: React.FC<TeamDetailModalProps> = ({
               </div>
 
               <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                <div className="text-[11px] text-slate-500">Nam dự bị</div>
+                <div className="text-[11px] text-slate-500">Nam dự bị (tùy chọn)</div>
                 <div className="text-lg font-bold text-slate-900 mt-0.5">{quota.reserveMale}/2</div>
-                <div className="text-[10px] text-emerald-600 font-medium">
+                <div className="text-[10px] text-slate-500 font-medium">
                   {quota.reserveMale >= 2 ? 'Đã đủ' : `Còn ${quota.remReserveMale} suất`}
                 </div>
               </div>
 
               <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
-                <div className="text-[11px] text-slate-500">Nữ dự bị</div>
+                <div className="text-[11px] text-slate-500">Nữ dự bị (tùy chọn)</div>
                 <div className="text-lg font-bold text-slate-900 mt-0.5">{quota.reserveFemale}/1</div>
-                <div className="text-[10px] text-emerald-600 font-medium">
+                <div className="text-[10px] text-slate-500 font-medium">
                   {quota.reserveFemale >= 1 ? 'Đã đủ' : `Còn ${quota.remReserveFemale} suất`}
                 </div>
               </div>

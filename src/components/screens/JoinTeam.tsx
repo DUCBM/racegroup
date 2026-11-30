@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Team, TeamMember, MemberGender, MemberRole, UserSession, MarathonRegistration } from '../../types';
-import { calculateQuota, countMembersWithPhoto } from '../../utils/rules';
+import { calculateQuota, countMembersWithPhoto, hasFullOfficialSquad, isTeamCompleted } from '../../utils/rules';
 import { api } from '../../lib/database';
 import { uploadMemberPhotoToDrive } from '../../lib/googleDrive';
 import {
@@ -44,7 +44,7 @@ export const JoinTeam: React.FC<JoinTeamProps> = ({
 }) => {
   const recruitingTeams = teams.filter(
     (t) =>
-      t.status === 'recruiting' &&
+      t.status !== 'locked' &&
       members.filter((m) => m.team_id === t.id).length < 18
   );
 
@@ -488,10 +488,10 @@ export const JoinTeam: React.FC<JoinTeamProps> = ({
         <div className="p-10 text-center rounded-xl bg-white border border-slate-200 shadow-sm space-y-3">
           <Trophy className="w-10 h-10 text-slate-400 mx-auto" />
           <h3 className="text-lg font-bold text-slate-800">
-            Hiện không có đội nào đang tuyển quân
+            Hiện không có đội nào còn chỗ trống
           </h3>
           <p className="text-xs text-slate-500 max-w-md mx-auto">
-            Các đội đều đã đủ 18 VĐV hoặc đã khóa sổ thi đấu. Bạn có thể tự khởi tạo đội đua mới.
+            Các đội đều đã đủ tối đa 18 VĐV (15 chính thức + 3 dự bị) hoặc đã khóa sổ thi đấu. Bạn có thể tự khởi tạo đội đua mới.
           </p>
           <button
             onClick={() => onCancel()}
@@ -524,10 +524,11 @@ export const JoinTeam: React.FC<JoinTeamProps> = ({
                 >
                   {recruitingTeams.map((t) => {
                     const tMems = members.filter((m) => m.team_id === t.id);
+                    const tQuota = calculateQuota(tMems);
                     const tPhotos = countMembersWithPhoto(tMems);
                     return (
                       <option key={t.id} value={t.id}>
-                        {t.name} ({t.category}) • {tMems.length}/18 VĐV • Ảnh: {tPhotos}/{tMems.length} — Đội trưởng: {t.captain_name}
+                        {t.name} ({t.category}) • {tQuota.officialCount}/15 CT{tQuota.reserveCount > 0 ? ` + ${tQuota.reserveCount} DB` : ''} • Ảnh: {tPhotos}/{tMems.length} — Đội trưởng: {t.captain_name}
                       </option>
                     );
                   })}
@@ -558,9 +559,29 @@ export const JoinTeam: React.FC<JoinTeamProps> = ({
                   <span className="font-semibold text-slate-700">
                     Tình trạng đội: <strong className="text-slate-900">{currentTeam.name}</strong> ({currentTeam.category})
                   </span>
-                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 border border-amber-200 text-amber-800">
-                    Đang tuyển ({quota.total}/18 VĐV • Ảnh: {currentTeamPhotoCount}/{quota.total})
-                  </span>
+                  {(() => {
+                    const completed = isTeamCompleted(currentTeamMembers);
+                    const fullOfficial = hasFullOfficialSquad(currentTeamMembers);
+                    if (completed) {
+                      return (
+                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 border border-emerald-300 text-emerald-800">
+                          Đã hoàn thành ({quota.officialCount}/15 CT • còn {3 - quota.reserveCount} suất dự bị tùy chọn)
+                        </span>
+                      );
+                    }
+                    if (fullOfficial) {
+                      return (
+                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 border border-amber-300 text-amber-800">
+                          Đủ 15/15 CT • Thiếu ảnh ({currentTeamPhotoCount}/{quota.total})
+                        </span>
+                      );
+                    }
+                    return (
+                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 border border-amber-200 text-amber-800">
+                        Đang tuyển ({quota.officialCount}/15 CT{quota.reserveCount > 0 ? ` + ${quota.reserveCount} DB` : ''} • Ảnh: {currentTeamPhotoCount}/{quota.total})
+                      </span>
+                    );
+                  })()}
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
@@ -819,7 +840,7 @@ export const JoinTeam: React.FC<JoinTeamProps> = ({
                   >
                     <div className="flex items-center justify-between mb-1">
                       <span className="text-xs font-bold uppercase text-[#9f224e]">
-                        Dự bị (Reserve)
+                        Dự bị (Không bắt buộc)
                       </span>
                       <span className="text-[11px] text-slate-500">
                         {gender === 'Nam' ? `${quota.reserveMale}/2 Nam` : `${quota.reserveFemale}/1 Nữ`}
