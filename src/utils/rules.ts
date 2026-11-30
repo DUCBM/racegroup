@@ -86,6 +86,21 @@ export function calculateQuota(members: TeamMember[]): TeamQuotaBreakdown {
 }
 
 /**
+ * Đếm số thành viên đã upload ảnh xác nhận (CCCD / Passport)
+ */
+export function countMembersWithPhoto(members: TeamMember[]): number {
+  return members.filter((m) => Boolean(m.photo_url && m.photo_url.trim())).length;
+}
+
+/**
+ * Một nhóm chỉ được coi là "Hoàn thành" khi đủ 18 VĐV VÀ toàn bộ 18 VĐV đều đã upload ảnh xác nhận
+ */
+export function isTeamCompleted(members: TeamMember[]): boolean {
+  if (members.length < MAX_TOTAL) return false;
+  return countMembersWithPhoto(members) >= members.length;
+}
+
+/**
  * Strict validation rule check before joining or inserting a member
  */
 export function validateSlotAvailability(

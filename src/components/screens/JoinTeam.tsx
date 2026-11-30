@@ -42,7 +42,11 @@ export const JoinTeam: React.FC<JoinTeamProps> = ({
   onRefreshData,
   onCancel,
 }) => {
-  const recruitingTeams = teams.filter((t) => t.status === 'recruiting');
+  const recruitingTeams = teams.filter(
+    (t) =>
+      t.status === 'recruiting' &&
+      members.filter((m) => m.team_id === t.id).length < 18
+  );
 
   const [selectedTeamId, setSelectedTeamId] = useState<string>(
     initialTeamId || (recruitingTeams[0] ? recruitingTeams[0].id : '')

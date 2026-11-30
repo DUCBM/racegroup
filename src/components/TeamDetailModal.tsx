@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Team, TeamMember, UserSession, TeamStatus } from '../types';
-import { calculateQuota } from '../utils/rules';
+import { calculateQuota, countMembersWithPhoto, isTeamCompleted } from '../utils/rules';
 import { api } from '../lib/database';
 import {
   X,
@@ -36,6 +36,9 @@ export const TeamDetailModal: React.FC<TeamDetailModalProps> = ({
 }) => {
   const isCaptain = team.user_id === currentUser.id;
   const quota = calculateQuota(members);
+  const photoCount = countMembersWithPhoto(members);
+  const completed = isTeamCompleted(members);
+  const missingPhotosOnFull = quota.total >= 18 && !completed;
 
   const [statusLoading, setStatusLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -50,7 +53,7 @@ export const TeamDetailModal: React.FC<TeamDetailModalProps> = ({
         newStatus === 'recruiting'
           ? 'Đang tuyển quân'
           : newStatus === 'completed'
-          ? 'Đủ quân số (18/18)'
+          ? 'Đã hoàn thành (18/18 & đủ ảnh)'
           : 'Đã khóa sổ';
       setSuccessMsg(`Đã cập nhật trạng thái đội: ${statusVN}`);
       setTimeout(() => setSuccessMsg(null), 3000);
@@ -62,15 +65,11 @@ export const TeamDetailModal: React.FC<TeamDetailModalProps> = ({
     }
   };
 
-  const getStatusLabel = (status: TeamStatus) => {
-    switch (status) {
-      case 'recruiting':
-        return 'Đang tuyển quân';
-      case 'completed':
-        return 'Đủ quân số (18/18)';
-      case 'locked':
-        return 'Đã khóa sổ';
-    }
+  const getStatusLabel = () => {
+    if (team.status === 'locked') return 'Đã khóa sổ';
+    if (completed) return 'Đã hoàn thành (18/18 & đủ ảnh)';
+    if (missingPhotosOnFull) return `Đủ 18 VĐV — Thiếu ảnh (${photoCount}/18)`;
+    return 'Đang tuyển quân';
   };
 
   return (
@@ -86,14 +85,16 @@ export const TeamDetailModal: React.FC<TeamDetailModalProps> = ({
 
               <span
                 className={`text-xs px-2.5 py-0.5 rounded-full font-semibold border ${
-                  team.status === 'recruiting'
-                    ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
-                    : team.status === 'completed'
+                  team.status === 'locked'
+                    ? 'bg-rose-50 border-rose-300 text-rose-800'
+                    : completed
                     ? 'bg-blue-50 border-blue-300 text-blue-800'
-                    : 'bg-rose-50 border-rose-300 text-rose-800'
+                    : missingPhotosOnFull
+                    ? 'bg-amber-50 border-amber-300 text-amber-800'
+                    : 'bg-emerald-50 border-emerald-300 text-emerald-800'
                 }`}
               >
-                {getStatusLabel(team.status)}
+                {getStatusLabel()}
               </span>
 
               {isCaptain && (
@@ -153,11 +154,13 @@ export const TeamDetailModal: React.FC<TeamDetailModalProps> = ({
             <div className="text-xs text-slate-600">
               Trạng thái:{' '}
               <strong className="text-slate-800">
-                {team.status === 'recruiting'
-                  ? `Đang gom quân (còn ${18 - quota.total} suất)`
-                  : team.status === 'completed'
-                  ? 'Đã đủ 18 VĐV'
-                  : 'Đã khóa sổ danh sách'}
+                {team.status === 'locked'
+                  ? 'Đã khóa sổ danh sách'
+                  : completed
+                  ? 'Đã hoàn thành (18/18 VĐV & đủ ảnh CCCD/Passport)'
+                  : missingPhotosOnFull
+                  ? `Đã đủ 18 VĐV — Cần bổ sung đủ ảnh (${photoCount}/18) để hoàn thành`
+                  : `Đang gom quân (còn ${18 - quota.total} suất • Ảnh: ${photoCount}/${quota.total})`}
               </strong>
             </div>
 

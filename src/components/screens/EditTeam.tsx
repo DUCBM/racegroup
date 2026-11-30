@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Team, TeamMember, UserSession, TeamStatus } from '../../types';
-import { calculateQuota, canSwitchRole } from '../../utils/rules';
+import { calculateQuota, canSwitchRole, isTeamCompleted } from '../../utils/rules';
 import { api } from '../../lib/database';
 import {
   getDriveThumbnailUrl,
@@ -555,21 +555,31 @@ export const EditTeam: React.FC<EditTeamProps> = ({
                       Quyền Đội trưởng: {currentTeam.captain_name}
                     </span>
 
-                    <span
-                      className={`text-xs px-2.5 py-0.5 rounded-full font-semibold border ${
-                        currentTeam.status === 'recruiting'
-                          ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
-                          : currentTeam.status === 'completed'
-                          ? 'bg-blue-50 border-blue-300 text-blue-800'
-                          : 'bg-rose-50 border-rose-300 text-rose-800'
-                      }`}
-                    >
-                      {currentTeam.status === 'recruiting'
-                        ? 'Đang gom quân'
-                        : currentTeam.status === 'completed'
-                        ? 'Đủ 18 người'
-                        : 'Đã khóa sổ'}
-                    </span>
+                    {(() => {
+                      const teamCompleted = isTeamCompleted(currentTeamMembers);
+                      const fullMissingPhotos = quota.total >= 18 && !teamCompleted;
+                      return (
+                        <span
+                          className={`text-xs px-2.5 py-0.5 rounded-full font-semibold border ${
+                            currentTeam.status === 'locked'
+                              ? 'bg-rose-50 border-rose-300 text-rose-800'
+                              : teamCompleted
+                              ? 'bg-blue-50 border-blue-300 text-blue-800'
+                              : fullMissingPhotos
+                              ? 'bg-amber-50 border-amber-300 text-amber-800'
+                              : 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                          }`}
+                        >
+                          {currentTeam.status === 'locked'
+                            ? 'Đã khóa sổ'
+                            : teamCompleted
+                            ? 'Đã hoàn thành (18/18 & đủ ảnh)'
+                            : fullMissingPhotos
+                            ? `Đủ 18 người — Thiếu ảnh (${uploadedPhotoCount}/18)`
+                            : 'Đang gom quân'}
+                        </span>
+                      );
+                    })()}
                   </div>
 
                   <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">

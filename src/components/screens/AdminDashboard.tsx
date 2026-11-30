@@ -6,7 +6,7 @@ import {
   SheetRunner,
 } from '../../lib/googleSheets';
 import * as XLSX from 'xlsx';
-import { calculateQuota } from '../../utils/rules';
+import { calculateQuota, countMembersWithPhoto, isTeamCompleted } from '../../utils/rules';
 import {
   ShieldAlert,
   Search,
@@ -211,6 +211,8 @@ export function AdminDashboard({
     return teams.map((team) => {
       const teamMems = members.filter((m) => m.team_id === team.id);
       const quota = calculateQuota(teamMems);
+      const photoCount = countMembersWithPhoto(teamMems);
+      const teamCompleted = isTeamCompleted(teamMems);
 
       // Validate each member against sheet data
       const analyzedMembers = teamMems.map((member) => {
@@ -239,6 +241,8 @@ export function AdminDashboard({
         ...team,
         members: analyzedMembers,
         quota,
+        photoCount,
+        isCompleted: teamCompleted,
         warningCount,
       };
     });
@@ -269,8 +273,8 @@ export function AdminDashboard({
       }
 
       // Status filter
-      if (selectedStatus === 'completed' && team.quota.total < 18) return false;
-      if (selectedStatus === 'recruiting' && team.quota.total >= 18) return false;
+      if (selectedStatus === 'completed' && !team.isCompleted) return false;
+      if (selectedStatus === 'recruiting' && team.isCompleted) return false;
 
       // Warning filter
       if (selectedWarningFilter === 'warnings_only' && team.warningCount === 0) return false;
@@ -326,7 +330,7 @@ export function AdminDashboard({
       });
     });
 
-    const completedTeams = teamsWithMembers.filter((t) => t.quota.total >= 18).length;
+    const completedTeams = teamsWithMembers.filter((t) => t.isCompleted).length;
 
     return {
       totalTeams,
@@ -346,9 +350,11 @@ export function AdminDashboard({
       'STT',
       'Tên Đội',
       'Cự Ly Đội',
+      'Trạng Thái Đội',
       'Tên Đội Trưởng',
       'USER ID',
       'Vai Trò',
+      'Chức Danh',
       'Họ Tên',
       'Giới Tính',
       'Cự Ly',
@@ -367,6 +373,17 @@ export function AdminDashboard({
 
     // Xuất theo filter trạng thái (sử dụng filteredTeams)
     filteredTeams.forEach((team) => {
+      const teamStatusLabel = team.isCompleted
+        ? 'Hoàn thành (18/18 & đủ ảnh)'
+        : team.quota.total >= 18
+        ? `Đủ 18 VĐV - Thiếu ảnh (${team.photoCount}/18)`
+        : team.photoCount < team.quota.total
+        ? `Đang tuyển (${team.quota.total}/18 VĐV - Thiếu ảnh ${team.photoCount}/${team.quota.total})`
+        : `Đang tuyển (${team.quota.total}/18 VĐV - Đủ ảnh ${team.photoCount}/${team.quota.total})`;
+
+      const teamUserId = String(team.user_id || '').trim();
+      const cleanCaptainName = (team.captain_name || '').trim().toLowerCase();
+
       team.members.forEach((m) => {
         const sheet = m.validation.sheetRunner;
         const statusLabel =
@@ -378,13 +395,28 @@ export function AdminDashboard({
             ? 'LỆCH GIỚI TÍNH'
             : 'Chưa có trong dữ liệu BTC';
 
+        const memberUserId = String(m.user_id || '').trim();
+        const cleanMemberName = m.full_name.replace(/\s*\(Đội trưởng\)\s*/i, '').trim().toLowerCase();
+        const isCaptain =
+          (teamUserId && memberUserId && teamUserId === memberUserId) ||
+          m.full_name.includes('(Đội trưởng)') ||
+          (cleanCaptainName !== '' && cleanMemberName === cleanCaptainName);
+
+        const titleLabel = isCaptain
+          ? 'Trưởng nhóm'
+          : m.role === 'official'
+          ? 'Thành viên'
+          : 'Dự bị';
+
         dataRows.push([
           count++,
           team.name,
           team.category,
+          teamStatusLabel,
           team.captain_name,
           m.user_id || sheet?.userId || '',
           m.role === 'official' ? 'Chính thức' : 'Dự bị',
+          titleLabel,
           sheet?.fullName || m.full_name || '',
           sheet?.gender || m.gender || '',
           sheet?.distance || team.category,
@@ -407,9 +439,11 @@ export function AdminDashboard({
       { wch: 6 },  // STT
       { wch: 28 }, // Tên Đội
       { wch: 12 }, // Cự Ly Đội
+      { wch: 38 }, // Trạng Thái Đội
       { wch: 24 }, // Tên Đội Trưởng
       { wch: 14 }, // USER ID
       { wch: 14 }, // Vai Trò
+      { wch: 16 }, // Chức Danh
       { wch: 26 }, // Họ Tên
       { wch: 10 }, // Giới Tính
       { wch: 10 }, // Cự Ly
@@ -495,13 +529,13 @@ export function AdminDashboard({
             <button
               onClick={handleExportExcel}
               className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-2 shadow-lg shadow-emerald-600/20 transition cursor-pointer"
-              title="Xuất file Excel theo bộ lọc trạng thái hiện tại"
+              title="Xuất file Excel toàn bộ VĐV theo bộ lọc hiện tại"
             >
               <Download className="w-4 h-4" />
-              <span>Xuất File Excel</span>
+              <span>Xuất Excel VĐV</span>
               {selectedStatus !== 'all' && (
                 <span className="text-[10px] bg-emerald-800/80 px-1.5 py-0.5 rounded text-white font-normal">
-                  {selectedStatus === 'completed' ? 'Đủ 18 VĐV' : 'Đang tuyển'}
+                  {selectedStatus === 'completed' ? 'Hoàn thành' : 'Chưa xong'}
                 </span>
               )}
             </button>
@@ -571,10 +605,10 @@ export function AdminDashboard({
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-          <p className="text-xs font-medium text-slate-500">Đội đủ 18 VĐV</p>
+          <p className="text-xs font-medium text-slate-500">Đội đã hoàn thành</p>
           <p className="text-2xl font-black text-emerald-600 mt-1">{stats.completedTeams}</p>
           <p className="text-[11px] text-slate-500 mt-0.5">
-            {stats.totalTeams - stats.completedTeams} đội đang tuyển
+            Đủ 18 VĐV & 18/18 ảnh • {stats.totalTeams - stats.completedTeams} đội chưa xong
           </p>
         </div>
 
@@ -673,7 +707,7 @@ export function AdminDashboard({
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
               >
-                {st === 'all' ? 'Tất cả' : st === 'completed' ? 'Đủ 18 VĐV' : 'Đang tuyển'}
+                {st === 'all' ? 'Tất cả' : st === 'completed' ? 'Hoàn thành (18/18 & đủ ảnh)' : 'Chưa hoàn thành'}
               </button>
             ))}
           </div>
@@ -767,7 +801,8 @@ export function AdminDashboard({
         <div className="space-y-4">
           {filteredTeams.map((team, idx) => {
             const isExpanded = expandedTeamIds.has(team.id);
-            const isCompleted = team.quota.total >= 18;
+            const isCompleted = team.isCompleted;
+            const fullMissingPhotos = team.quota.total >= 18 && !isCompleted;
 
             return (
               <div
@@ -807,11 +842,15 @@ export function AdminDashboard({
                         {isCompleted ? (
                           <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 flex items-center gap-1">
                             <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                            Đủ 18 VĐV
+                            Đã hoàn thành (18/18 & đủ ảnh)
+                          </span>
+                        ) : fullMissingPhotos ? (
+                          <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">
+                            Đủ 18 VĐV • Thiếu ảnh ({team.photoCount}/18)
                           </span>
                         ) : (
                           <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">
-                            Đang tuyển ({team.quota.total}/18 VĐV)
+                            Đang tuyển ({team.quota.total}/18 VĐV • Ảnh: {team.photoCount}/{team.quota.total})
                           </span>
                         )}
 

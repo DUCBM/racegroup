@@ -1,5 +1,5 @@
 import { MarathonRegistration, MemberGender, MemberRole, Team, TeamCategory, TeamMember, TeamStatus, UserSession } from '../types';
-import { calculateQuota, canSwitchRole, parseGender, validateSlotAvailability } from '../utils/rules';
+import { calculateQuota, canSwitchRole, isTeamCompleted, parseGender, validateSlotAvailability } from '../utils/rules';
 import { getSupabaseClient } from './supabase';
 
 const STORAGE_KEY_TEAMS = 'marathon_teams_real_v2';
@@ -147,8 +147,8 @@ export const api = {
             ho_ten: data.ho_ten || data.full_name || data.name || '',
             gioi_tinh: gender,
             cu_ly: dist,
-            sdt: data.sdt || data.phone,
-            email: data.email || data.captain_email || '',
+            sdt: data.sdt || data.phone || data.so_dien_thoai || '',
+            email: data.email || data.mail || data.e_mail || data.email_address || data.captain_email || '',
             cccd: data.cccd,
             so_bib: data.so_bib || data.bib || data.bib_number,
             nam_sinh: data.nam_sinh || data.birth_year || data.dob,
@@ -188,6 +188,99 @@ export const api = {
     }
 
     return null;
+  },
+
+  /**
+   * Lấy thông tin hàng loạt VĐV từ bảng marathon_registrations theo danh sách user_id
+   */
+  async getRegistrationsByUserIds(userIds: string[]): Promise<Map<string, MarathonRegistration>> {
+    const result = new Map<string, MarathonRegistration>();
+    const cleanIds = Array.from(
+      new Set(userIds.map((id) => String(id || '').trim()).filter(Boolean))
+    );
+    if (cleanIds.length === 0) return result;
+
+    const supabase = getSupabaseClient();
+    if (!supabase) return result;
+
+    const mapRow = (row: any): MarathonRegistration => {
+      const rawGenderField = row.gioi_tinh ?? row.gender ?? row.sex ?? row.gioitinh ?? '';
+      const gender: MemberGender = parseGender(rawGenderField);
+
+      let dist = String(row.cu_ly || row.distance || '').trim();
+      if (/42/i.test(dist)) dist = '42km';
+      else if (/21/i.test(dist)) dist = '21km';
+      else if (/10/i.test(dist)) dist = '10km';
+      else if (/5/i.test(dist)) dist = '5km';
+
+      return {
+        id: row.id,
+        user_id: row.user_id,
+        ho_ten: String(row.ho_ten ?? row.full_name ?? row.name ?? '').trim(),
+        gioi_tinh: gender,
+        cu_ly: dist,
+        sdt: String(row.sdt ?? row.phone ?? row.so_dien_thoai ?? '').trim(),
+        email: String(
+          row.email ?? row.mail ?? row.e_mail ?? row.email_address ?? row.captain_email ?? ''
+        ).trim(),
+        cccd: String(row.cccd ?? row.cmnd ?? '').trim(),
+        so_bib: String(row.so_bib ?? row.bib ?? row.bib_number ?? '').trim(),
+        nam_sinh: row.nam_sinh ?? row.birth_year ?? row.dob ?? '',
+      };
+    };
+
+    const numericIds = cleanIds.filter((id) => /^\d+$/.test(id));
+    const nonUuidNonNumericIds = cleanIds.filter(
+      (id) => !/^\d+$/.test(id) && !/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(id)
+    );
+
+    const CHUNK_SIZE = 200;
+
+    if (numericIds.length > 0) {
+      for (let i = 0; i < numericIds.length; i += CHUNK_SIZE) {
+        const chunk = numericIds
+          .slice(i, i + CHUNK_SIZE)
+          .map((id) => (Number.isSafeInteger(Number(id)) ? Number(id) : id));
+        try {
+          const { data, error } = await supabase
+            .from('marathon_registrations')
+            .select('*')
+            .in('user_id', chunk);
+          if (!error && data) {
+            data.forEach((row: any) => {
+              const key = String(row.user_id ?? '').trim();
+              if (key) result.set(key, mapRow(row));
+            });
+          } else if (error) {
+            console.warn('Supabase getRegistrationsByUserIds warning:', error);
+          }
+        } catch (err) {
+          console.warn('Supabase getRegistrationsByUserIds error:', err);
+        }
+      }
+    }
+
+    if (nonUuidNonNumericIds.length > 0) {
+      for (let i = 0; i < nonUuidNonNumericIds.length; i += CHUNK_SIZE) {
+        const chunk = nonUuidNonNumericIds.slice(i, i + CHUNK_SIZE);
+        try {
+          const { data, error } = await supabase
+            .from('marathon_registrations')
+            .select('*')
+            .in('user_id', chunk);
+          if (!error && data) {
+            data.forEach((row: any) => {
+              const key = String(row.user_id ?? '').trim();
+              if (key) result.set(key, mapRow(row));
+            });
+          }
+        } catch (err) {
+          console.warn('Supabase getRegistrationsByUserIds (string) error:', err);
+        }
+      }
+    }
+
+    return result;
   },
 
   /**
@@ -511,6 +604,9 @@ export const api = {
       joined_at: new Date().toISOString(),
     };
 
+    const nextMembers = [...currentMembers, newMember];
+    const teamNowCompleted = isTeamCompleted(nextMembers);
+
     const supabase = getSupabaseClient();
     if (supabase) {
       const { error } = await supabase.from('team_members').insert([newMember]);
@@ -518,7 +614,7 @@ export const api = {
         throw new Error(`Lỗi Supabase khi lưu thành viên: ${error.message}`);
       }
 
-      if (currentMembers.length + 1 >= 18 && team.status === 'recruiting') {
+      if (teamNowCompleted && team.status === 'recruiting') {
         await supabase.from('teams').update({ status: 'completed' }).eq('id', teamId);
       }
       return newMember;
@@ -528,7 +624,7 @@ export const api = {
     members.push(newMember);
     saveLocalMembers(members);
 
-    if (currentMembers.length + 1 >= 18 && team.status === 'recruiting') {
+    if (teamNowCompleted && team.status === 'recruiting') {
       const teams = loadLocalTeams();
       const t = teams.find((item) => item.id === teamId);
       if (t) {
@@ -843,6 +939,18 @@ export const api = {
         }
       } catch {}
 
+      // Nếu đội đã đủ 18 VĐV và toàn bộ đã có ảnh -> tự động chuyển sang trạng thái completed
+      try {
+        const updatedMembers = await this.getTeamMembers(teamId);
+        if (isTeamCompleted(updatedMembers)) {
+          await supabase
+            .from('teams')
+            .update({ status: 'completed' })
+            .eq('id', teamId)
+            .eq('status', 'recruiting');
+        }
+      } catch {}
+
       return {
         ...(data as any),
         gender: parseGender((data as any).gender ?? (data as any).gioi_tinh),
@@ -856,6 +964,17 @@ export const api = {
     }
     m.photo_url = cleanUrl;
     saveLocalMembers(allMembers);
+
+    const teamMembers = allMembers.filter((item) => item.team_id === teamId);
+    if (isTeamCompleted(teamMembers)) {
+      const teams = loadLocalTeams();
+      const t = teams.find((item) => item.id === teamId);
+      if (t && t.status === 'recruiting') {
+        t.status = 'completed';
+        saveLocalTeams(teams);
+      }
+    }
+
     return m;
   },
 
