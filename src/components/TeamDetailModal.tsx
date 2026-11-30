@@ -68,8 +68,8 @@ export const TeamDetailModal: React.FC<TeamDetailModalProps> = ({
   const getStatusLabel = () => {
     if (team.status === 'locked') return 'Đã khóa sổ';
     if (completed) return 'Đã hoàn thành (18/18 & đủ ảnh)';
-    if (missingPhotosOnFull) return `Đủ 18 VĐV — Thiếu ảnh (${photoCount}/18)`;
-    return 'Đang tuyển quân';
+    if (missingPhotosOnFull) return `Đủ 18 VĐV • Thiếu ảnh (${photoCount}/18)`;
+    return `Đang tuyển (${quota.total}/18 VĐV • Ảnh: ${photoCount}/${quota.total})`;
   };
 
   return (
@@ -84,14 +84,12 @@ export const TeamDetailModal: React.FC<TeamDetailModalProps> = ({
               </span>
 
               <span
-                className={`text-xs px-2.5 py-0.5 rounded-full font-semibold border ${
+                className={`text-xs px-2.5 py-0.5 rounded-full font-bold border ${
                   team.status === 'locked'
                     ? 'bg-rose-50 border-rose-300 text-rose-800'
                     : completed
-                    ? 'bg-blue-50 border-blue-300 text-blue-800'
-                    : missingPhotosOnFull
-                    ? 'bg-amber-50 border-amber-300 text-amber-800'
-                    : 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                    ? 'bg-emerald-100 border-emerald-300 text-emerald-800'
+                    : 'bg-amber-100 border-amber-300 text-amber-800'
                 }`}
               >
                 {getStatusLabel()}
@@ -157,10 +155,10 @@ export const TeamDetailModal: React.FC<TeamDetailModalProps> = ({
                 {team.status === 'locked'
                   ? 'Đã khóa sổ danh sách'
                   : completed
-                  ? 'Đã hoàn thành (18/18 VĐV & đủ ảnh CCCD/Passport)'
+                  ? 'Đã hoàn thành (18/18 VĐV & đủ ảnh)'
                   : missingPhotosOnFull
-                  ? `Đã đủ 18 VĐV — Cần bổ sung đủ ảnh (${photoCount}/18) để hoàn thành`
-                  : `Đang gom quân (còn ${18 - quota.total} suất • Ảnh: ${photoCount}/${quota.total})`}
+                  ? `Đủ 18 VĐV • Thiếu ảnh (${photoCount}/18)`
+                  : `Đang tuyển (${quota.total}/18 VĐV • Ảnh: ${photoCount}/${quota.total} • còn ${18 - quota.total} suất)`}
               </strong>
             </div>
 

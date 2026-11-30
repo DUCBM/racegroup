@@ -301,26 +301,25 @@ ALTER TABLE public.marathon_registrations DISABLE ROW LEVEL SECURITY;`;
 
               if (isCompleted) {
                 return (
-                  <span className="text-[11px] px-2.5 py-0.5 rounded-full font-bold bg-emerald-50 border border-emerald-300 text-emerald-800 flex items-center gap-1 shadow-2xs">
+                  <span className="text-[11px] px-2.5 py-0.5 rounded-full font-bold bg-emerald-100 border border-emerald-300 text-emerald-800 flex items-center gap-1 shadow-2xs">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                    Đã hoàn thành (18/18)
+                    Đã hoàn thành (18/18 & đủ ảnh)
                   </span>
                 );
               }
 
               if (hasFullMembersMissingPhotos) {
                 return (
-                  <span className="text-[11px] px-2.5 py-0.5 rounded-full font-bold bg-amber-50 border border-amber-300 text-amber-800 flex items-center gap-1">
+                  <span className="text-[11px] px-2.5 py-0.5 rounded-full font-bold bg-amber-100 border border-amber-300 text-amber-800 flex items-center gap-1">
                     <AlertTriangle className="w-3 h-3 text-amber-600" />
-                    Thiếu ảnh ({photoCount}/18)
+                    Đủ 18 VĐV • Thiếu ảnh ({photoCount}/18)
                   </span>
                 );
               }
 
               return (
-                <span className="text-[11px] px-2.5 py-0.5 rounded-full font-semibold bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  Đang gom quân
+                <span className="text-[11px] px-2.5 py-0.5 rounded-full font-bold bg-amber-100 border border-amber-200 text-amber-800 flex items-center gap-1">
+                  Đang tuyển ({quota.total}/18 VĐV • Ảnh: {photoCount}/{quota.total})
                 </span>
               );
             };

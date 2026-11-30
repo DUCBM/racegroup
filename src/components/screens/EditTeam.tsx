@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Team, TeamMember, UserSession, TeamStatus } from '../../types';
-import { calculateQuota, canSwitchRole, isTeamCompleted } from '../../utils/rules';
+import { calculateQuota, canSwitchRole, countMembersWithPhoto, isTeamCompleted } from '../../utils/rules';
 import { api } from '../../lib/database';
 import {
   getDriveThumbnailUrl,
@@ -91,7 +91,7 @@ export const EditTeam: React.FC<EditTeamProps> = ({
   const currentTeam = teams.find((t) => t.id === selectedTeamId);
   const currentTeamMembers = members.filter((m) => m.team_id === selectedTeamId);
   const quota = calculateQuota(currentTeamMembers);
-  const uploadedPhotoCount = currentTeamMembers.filter((m) => Boolean(m.photo_url)).length;
+  const uploadedPhotoCount = countMembersWithPhoto(currentTeamMembers);
 
   // Tự động reset xác thực khi đổi nhóm
   useEffect(() => {
@@ -448,14 +448,34 @@ export const EditTeam: React.FC<EditTeamProps> = ({
               </div>
 
               {currentTeam && (
-                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-1.5">
-                  <div className="flex items-center justify-between">
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-semibold text-slate-800">
                       Đội: <strong>{currentTeam.name}</strong> ({currentTeam.category})
                     </span>
-                    <span className="text-[#9f224e] font-bold">
-                      {quota.total}/18 VĐV
-                    </span>
+                    {(() => {
+                      const teamCompleted = isTeamCompleted(currentTeamMembers);
+                      const fullMissingPhotos = quota.total >= 18 && !teamCompleted;
+                      return (
+                        <span
+                          className={`text-[11px] px-2.5 py-0.5 rounded-full font-bold border ${
+                            currentTeam.status === 'locked'
+                              ? 'bg-rose-50 border-rose-300 text-rose-800'
+                              : teamCompleted
+                              ? 'bg-emerald-100 border-emerald-300 text-emerald-800'
+                              : 'bg-amber-100 border-amber-300 text-amber-800'
+                          }`}
+                        >
+                          {currentTeam.status === 'locked'
+                            ? 'Đã khóa sổ'
+                            : teamCompleted
+                            ? 'Đã hoàn thành (18/18 & đủ ảnh)'
+                            : fullMissingPhotos
+                            ? `Đủ 18 VĐV • Thiếu ảnh (${uploadedPhotoCount}/18)`
+                            : `Đang tuyển (${quota.total}/18 VĐV • Ảnh: ${uploadedPhotoCount}/${quota.total})`}
+                        </span>
+                      );
+                    })()}
                   </div>
                   <div className="text-[11px] text-slate-500 flex flex-wrap gap-x-4">
                     <span>Đội trưởng: <strong>{currentTeam.captain_name}</strong></span>
@@ -560,14 +580,12 @@ export const EditTeam: React.FC<EditTeamProps> = ({
                       const fullMissingPhotos = quota.total >= 18 && !teamCompleted;
                       return (
                         <span
-                          className={`text-xs px-2.5 py-0.5 rounded-full font-semibold border ${
+                          className={`text-xs px-2.5 py-0.5 rounded-full font-bold border ${
                             currentTeam.status === 'locked'
                               ? 'bg-rose-50 border-rose-300 text-rose-800'
                               : teamCompleted
-                              ? 'bg-blue-50 border-blue-300 text-blue-800'
-                              : fullMissingPhotos
-                              ? 'bg-amber-50 border-amber-300 text-amber-800'
-                              : 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                              ? 'bg-emerald-100 border-emerald-300 text-emerald-800'
+                              : 'bg-amber-100 border-amber-300 text-amber-800'
                           }`}
                         >
                           {currentTeam.status === 'locked'
@@ -575,8 +593,8 @@ export const EditTeam: React.FC<EditTeamProps> = ({
                             : teamCompleted
                             ? 'Đã hoàn thành (18/18 & đủ ảnh)'
                             : fullMissingPhotos
-                            ? `Đủ 18 người — Thiếu ảnh (${uploadedPhotoCount}/18)`
-                            : 'Đang gom quân'}
+                            ? `Đủ 18 VĐV • Thiếu ảnh (${uploadedPhotoCount}/18)`
+                            : `Đang tuyển (${quota.total}/18 VĐV • Ảnh: ${uploadedPhotoCount}/${quota.total})`}
                         </span>
                       );
                     })()}

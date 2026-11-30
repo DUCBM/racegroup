@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Team, TeamMember, MemberGender, MemberRole, UserSession, MarathonRegistration } from '../../types';
-import { calculateQuota } from '../../utils/rules';
+import { calculateQuota, countMembersWithPhoto } from '../../utils/rules';
 import { api } from '../../lib/database';
 import { uploadMemberPhotoToDrive } from '../../lib/googleDrive';
 import {
@@ -237,6 +237,7 @@ export const JoinTeam: React.FC<JoinTeamProps> = ({
   const currentTeam = teams.find((t) => t.id === selectedTeamId);
   const currentTeamMembers = members.filter((m) => m.team_id === selectedTeamId);
   const quota = calculateQuota(currentTeamMembers);
+  const currentTeamPhotoCount = countMembersWithPhoto(currentTeamMembers);
 
   const getSlotStatus = () => {
     if (role === 'official') {
@@ -521,11 +522,15 @@ export const JoinTeam: React.FC<JoinTeamProps> = ({
                   }}
                   className="w-full px-3 py-2 rounded-lg bg-slate-50 border border-slate-300 text-sm text-slate-800 focus:outline-none focus:border-[#9f224e] focus:bg-white"
                 >
-                  {recruitingTeams.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name} ({t.category}) - Đội trưởng: {t.captain_name}
-                    </option>
-                  ))}
+                  {recruitingTeams.map((t) => {
+                    const tMems = members.filter((m) => m.team_id === t.id);
+                    const tPhotos = countMembersWithPhoto(tMems);
+                    return (
+                      <option key={t.id} value={t.id}>
+                        {t.name} ({t.category}) • {tMems.length}/18 VĐV • Ảnh: {tPhotos}/{tMems.length} — Đội trưởng: {t.captain_name}
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
 
@@ -549,12 +554,12 @@ export const JoinTeam: React.FC<JoinTeamProps> = ({
 
             {currentTeam && (
               <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200">
-                <div className="flex items-center justify-between text-xs mb-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs mb-2">
                   <span className="font-semibold text-slate-700">
-                    Tình trạng thành viên của đội: <strong className="text-slate-900">{currentTeam.name}</strong> ({currentTeam.category})
+                    Tình trạng đội: <strong className="text-slate-900">{currentTeam.name}</strong> ({currentTeam.category})
                   </span>
-                  <span className="font-bold text-[#9f224e]">
-                    {quota.total}/18 VĐV
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 border border-amber-200 text-amber-800">
+                    Đang tuyển ({quota.total}/18 VĐV • Ảnh: {currentTeamPhotoCount}/{quota.total})
                   </span>
                 </div>
 
