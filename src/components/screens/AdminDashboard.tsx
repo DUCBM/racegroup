@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Team, TeamMember, TeamCategory } from '../../types';
 import {
   fetchGoogleSheetRunners,
@@ -32,6 +32,8 @@ import {
   X,
   Image as ImageIcon,
   ExternalLink,
+  Upload,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { getSupabaseClient } from '../../lib/supabase';
 import { api } from '../../lib/database';
@@ -100,6 +102,11 @@ export function AdminDashboard({
     type: 'success' | 'error';
     message: string;
   } | null>(null);
+
+  // Optional .xls/.xlsx email lookup state (user_id -> email)
+  const [emailMap, setEmailMap] = useState<Map<string, string>>(new Map());
+  const [emailFileName, setEmailFileName] = useState<string | null>(null);
+  const emailFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Load Google Sheet TSV
   const loadSheetData = async (force = false) => {
@@ -346,8 +353,149 @@ export function AdminDashboard({
     };
   }, [teams, members, teamsWithMembers]);
 
+  const normalizeLookupUserId = (val: unknown): string => {
+    const raw = String(val ?? '').trim();
+    if (!raw) return '';
+    return raw.endsWith('.0') && /^\d+\.0$/.test(raw) ? raw.slice(0, -2) : raw;
+  };
+
+  const handleUploadEmailFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    try {
+      const buffer = await file.arrayBuffer();
+      const workbook = XLSX.read(buffer, { type: 'array' });
+      const firstSheetName = workbook.SheetNames[0];
+      if (!firstSheetName) {
+        setActionFeedback({
+          type: 'error',
+          message: `File "${file.name}" không có sheet dữ liệu nào.`,
+        });
+        return;
+      }
+
+      const worksheet = workbook.Sheets[firstSheetName];
+      const rows = XLSX.utils.sheet_to_json<unknown[]>(worksheet, { header: 1, defval: '' });
+      if (!rows || rows.length === 0) {
+        setActionFeedback({
+          type: 'error',
+          message: `File "${file.name}" đang trống.`,
+        });
+        return;
+      }
+
+      const normalizeHeader = (h: unknown) =>
+        String(h ?? '')
+          .trim()
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[\s_-]+/g, '');
+
+      let headerRowIndex = -1;
+      let userIdColIdx = -1;
+      let emailColIdx = -1;
+
+      const scanLimit = Math.min(rows.length, 10);
+      for (let r = 0; r < scanLimit; r++) {
+        const row = rows[r];
+        if (!Array.isArray(row)) continue;
+
+        let foundUserIdx = -1;
+        let foundEmailIdx = -1;
+
+        row.forEach((cell, idx) => {
+          const norm = normalizeHeader(cell);
+          if (foundUserIdx === -1 && (norm === 'userid' || norm === 'manguoidung' || norm === 'mavdv')) {
+            foundUserIdx = idx;
+          } else if (foundUserIdx === -1 && norm === 'id') {
+            foundUserIdx = idx;
+          }
+          if (foundEmailIdx === -1 && (norm === 'email' || norm === 'mail' || norm === 'diachiemail')) {
+            foundEmailIdx = idx;
+          }
+        });
+
+        if (foundUserIdx !== -1 && foundEmailIdx !== -1) {
+          headerRowIndex = r;
+          userIdColIdx = foundUserIdx;
+          emailColIdx = foundEmailIdx;
+          break;
+        }
+      }
+
+      // Fallback nếu file không có dòng tiêu đề mà chỉ gồm 2 cột [user_id, email]
+      let startDataRow = headerRowIndex + 1;
+      if (headerRowIndex === -1) {
+        const firstRow = rows[0];
+        if (Array.isArray(firstRow) && firstRow.length >= 2) {
+          const col0 = normalizeLookupUserId(firstRow[0]);
+          const col1 = String(firstRow[1] ?? '').trim();
+          if (col0 && col1.includes('@')) {
+            userIdColIdx = 0;
+            emailColIdx = 1;
+            startDataRow = 0;
+          }
+        }
+      }
+
+      if (userIdColIdx === -1 || emailColIdx === -1) {
+        setActionFeedback({
+          type: 'error',
+          message: `Không tìm thấy cột "user_id" và "email" trong file "${file.name}". Vui lòng kiểm tra lại dòng tiêu đề.`,
+        });
+        return;
+      }
+
+      const nextMap = new Map<string, string>();
+      for (let r = startDataRow; r < rows.length; r++) {
+        const row = rows[r];
+        if (!Array.isArray(row)) continue;
+        const uid = normalizeLookupUserId(row[userIdColIdx]);
+        const email = String(row[emailColIdx] ?? '').trim();
+        if (uid && email) {
+          nextMap.set(uid, email);
+        }
+      }
+
+      if (nextMap.size === 0) {
+        setActionFeedback({
+          type: 'error',
+          message: `File "${file.name}" có cột user_id & email nhưng không có dòng dữ liệu hợp lệ nào.`,
+        });
+        return;
+      }
+
+      setEmailMap(nextMap);
+      setEmailFileName(file.name);
+      setActionFeedback({
+        type: 'success',
+        message: `Đã nạp file "${file.name}" (${nextMap.size.toLocaleString('vi-VN')} email). Bấm "Xuất Excel VĐV" để xuất kèm cột Email.`,
+      });
+    } catch (err: any) {
+      console.error('Lỗi đọc file Excel email:', err);
+      setActionFeedback({
+        type: 'error',
+        message: `Không thể đọc file "${file.name}". Vui lòng dùng file .xls, .xlsx hoặc .csv hợp lệ.`,
+      });
+    }
+  };
+
+  const handleClearEmailFile = () => {
+    setEmailMap(new Map());
+    setEmailFileName(null);
+    setActionFeedback({
+      type: 'success',
+      message: 'Đã gỡ file Email. Nút "Xuất Excel VĐV" sẽ xuất không kèm cột Email.',
+    });
+  };
+
   // Export full table to Excel (.xlsx) theo filter Trạng thái
   const handleExportExcel = () => {
+    const includeEmailColumn = emailMap.size > 0;
+
     const headers = [
       'STT',
       'Tên Đội',
@@ -364,6 +512,7 @@ export function AdminDashboard({
       'CCCD',
       'Năm Sinh',
       'SĐT VĐV',
+      ...(includeEmailColumn ? ['Email'] : []),
       'PEN',
       'Link Ảnh CCCD / Passport',
       'Trạng Thái Đối Chiếu',
@@ -411,6 +560,14 @@ export function AdminDashboard({
           ? 'Thành viên'
           : 'Dự bị';
 
+        const normalizedMemberUid = normalizeLookupUserId(m.user_id);
+        const normalizedSheetUid = normalizeLookupUserId(sheet?.userId);
+        const mappedEmail = includeEmailColumn
+          ? (normalizedMemberUid && emailMap.get(normalizedMemberUid)) ||
+            (normalizedSheetUid && emailMap.get(normalizedSheetUid)) ||
+            ''
+          : '';
+
         dataRows.push([
           count++,
           team.name,
@@ -427,6 +584,7 @@ export function AdminDashboard({
           sheet?.cccd || '',
           sheet?.birthYear || '',
           sheet?.phone || '',
+          ...(includeEmailColumn ? [mappedEmail] : []),
           sheet?.pen || '',
           m.photo_url || '',
           statusLabel,
@@ -454,6 +612,7 @@ export function AdminDashboard({
       { wch: 18 }, // CCCD
       { wch: 14 }, // Năm Sinh
       { wch: 14 }, // SĐT VĐV
+      ...(includeEmailColumn ? [{ wch: 30 }] : []), // Email (nếu có file .xls)
       { wch: 10 }, // PEN
       { wch: 42 }, // Link Ảnh Cá Nhân
       { wch: 24 }, // Trạng Thái Đối Chiếu
@@ -529,13 +688,65 @@ export function AdminDashboard({
               {loadingSheet ? 'Đang đồng bộ...' : 'Đồng bộ dữ liệu BTC'}
             </button>
 
+            <input
+              ref={emailFileInputRef}
+              type="file"
+              accept=".xls,.xlsx,.csv"
+              onChange={handleUploadEmailFile}
+              className="hidden"
+            />
+
+            {emailFileName ? (
+              <div className="flex items-center rounded-xl bg-amber-500/15 border border-amber-400/40 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => emailFileInputRef.current?.click()}
+                  className="px-3 py-2 text-amber-200 hover:bg-amber-500/20 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+                  title={`Đang dùng file "${emailFileName}" (${emailMap.size} email). Bấm để đổi file khác.`}
+                >
+                  <FileSpreadsheet className="w-4 h-4 text-amber-300 shrink-0" />
+                  <span className="max-w-[140px] truncate">{emailFileName}</span>
+                  <span className="text-[10px] bg-amber-500/30 px-1.5 py-0.5 rounded text-amber-100">
+                    {emailMap.size}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleClearEmailFile}
+                  className="px-2 py-2 text-amber-300 hover:text-white hover:bg-amber-500/30 border-l border-amber-400/30 transition cursor-pointer"
+                  title="Gỡ file Email (xuất Excel không kèm cột Email)"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => emailFileInputRef.current?.click()}
+                className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 hover:text-amber-200 text-xs font-semibold flex items-center gap-1.5 border border-slate-700 transition cursor-pointer"
+                title="Tùy chọn: Thêm file .xls/.xlsx có cột user_id và email để tự động ghép thêm cột Email khi xuất Excel"
+              >
+                <Upload className="w-4 h-4" />
+                <span>Thêm file .xls Email</span>
+              </button>
+            )}
+
             <button
               onClick={handleExportExcel}
               className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-2 shadow-lg shadow-emerald-600/20 transition cursor-pointer"
-              title="Xuất file Excel toàn bộ VĐV theo bộ lọc hiện tại"
+              title={
+                emailMap.size > 0
+                  ? 'Xuất file Excel toàn bộ VĐV (có kèm cột Email từ file đã thêm)'
+                  : 'Xuất file Excel toàn bộ VĐV theo bộ lọc hiện tại (không có cột Email)'
+              }
             >
               <Download className="w-4 h-4" />
               <span>Xuất Excel VĐV</span>
+              {emailMap.size > 0 && (
+                <span className="text-[10px] bg-amber-400 text-slate-900 px-1.5 py-0.5 rounded font-bold">
+                  + Email
+                </span>
+              )}
               {selectedStatus !== 'all' && (
                 <span className="text-[10px] bg-emerald-800/80 px-1.5 py-0.5 rounded text-white font-normal">
                   {selectedStatus === 'completed' ? 'Hoàn thành' : 'Chưa xong'}
