@@ -1,11 +1,12 @@
 import React from 'react';
-import { ActiveScreen, UserSession } from '../types';
+import { ActiveScreen, FeatureFlags, UserSession } from '../types';
 import { PlusCircle, UserPlus, Trophy, BookOpen, Edit3 } from 'lucide-react';
 
 interface NavbarProps {
   currentScreen: ActiveScreen;
   onNavigate: (screen: ActiveScreen) => void;
   currentUser: UserSession;
+  featureFlags: FeatureFlags;
   onOpenUserModal: () => void;
   onOpenSupabaseModal: () => void;
   onOpenRulesModal: () => void;
@@ -15,6 +16,7 @@ interface NavbarProps {
 export const Navbar: React.FC<NavbarProps> = ({
   currentScreen,
   onNavigate,
+  featureFlags,
   onOpenRulesModal,
 }) => {
   return (
@@ -35,29 +37,33 @@ export const Navbar: React.FC<NavbarProps> = ({
               <span>Danh sách Đội</span>
             </button>
 
-            <button
-              onClick={() => onNavigate('create')}
-              className={`px-3.5 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-2 whitespace-nowrap shrink-0 ${
-                currentScreen === 'create'
-                  ? 'bg-[#9f224e] text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-              }`}
-            >
-              <PlusCircle className="w-4 h-4" />
-              <span>Tạo nhóm</span>
-            </button>
+            {featureFlags.allow_create_team && (
+              <button
+                onClick={() => onNavigate('create')}
+                className={`px-3.5 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-2 whitespace-nowrap shrink-0 ${
+                  currentScreen === 'create'
+                    ? 'bg-[#9f224e] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                }`}
+              >
+                <PlusCircle className="w-4 h-4" />
+                <span>Tạo nhóm</span>
+              </button>
+            )}
 
-            <button
-              onClick={() => onNavigate('join')}
-              className={`px-3.5 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-2 whitespace-nowrap shrink-0 ${
-                currentScreen === 'join'
-                  ? 'bg-[#9f224e] text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-              }`}
-            >
-              <UserPlus className="w-4 h-4" />
-              <span>Tham gia nhóm</span>
-            </button>
+            {featureFlags.allow_join_team && (
+              <button
+                onClick={() => onNavigate('join')}
+                className={`px-3.5 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-2 whitespace-nowrap shrink-0 ${
+                  currentScreen === 'join'
+                    ? 'bg-[#9f224e] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                }`}
+              >
+                <UserPlus className="w-4 h-4" />
+                <span>Tham gia nhóm</span>
+              </button>
+            )}
 
             <button
               onClick={() => onNavigate('edit')}

@@ -7,9 +7,9 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { ActiveScreen, Team, TeamMember, UserSession } from './types';
-import { api, getCurrentUser } from './lib/database';
-import { getStoredSupabaseConfig } from './lib/supabase';
+import { ActiveScreen, FeatureFlags, Team, TeamMember, UserSession } from './types';
+import { api, DEFAULT_FEATURE_FLAGS, getCurrentUser } from './lib/database';
+import { getStoredSupabaseConfig, getSupabaseClient } from './lib/supabase';
 import { Navbar } from './components/Navbar';
 import { RulesModal } from './components/RulesModal';
 import { SupabaseConfigModal } from './components/SupabaseConfigModal';
@@ -59,17 +59,20 @@ export default function App() {
 
   // Supabase state
   const [supabaseConfig, setSupabaseConfig] = useState(getStoredSupabaseConfig());
+  const [featureFlags, setFeatureFlags] = useState<FeatureFlags>({ ...DEFAULT_FEATURE_FLAGS });
 
-  // Load all teams and members
+  // Load all teams, members, and feature flags
   const loadData = async () => {
     try {
       setLoading(true);
-      const [fetchedTeams, allMembers] = await Promise.all([
+      const [fetchedTeams, allMembers, fetchedFlags] = await Promise.all([
         api.getTeams(),
         api.getAllMembers(),
+        api.getFeatureFlags(),
       ]);
       setTeams(fetchedTeams);
       setMembers(allMembers);
+      setFeatureFlags(fetchedFlags);
 
       // If a team is currently viewed, refresh its instance
       if (selectedTeam) {
@@ -86,6 +89,50 @@ export default function App() {
   useEffect(() => {
     loadData();
   }, []);
+
+  // Đồng bộ featureFlags khi quay lại tab hoặc khi Admin thay đổi trên Supabase
+  useEffect(() => {
+    const refreshFlags = () => {
+      api.getFeatureFlags().then(setFeatureFlags).catch(() => {});
+    };
+
+    window.addEventListener('focus', refreshFlags);
+
+    const supabase = getSupabaseClient();
+    let channel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null;
+    if (supabase) {
+      try {
+        channel = supabase
+          .channel('app_settings_changes')
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'app_settings', filter: 'id=eq.default' },
+            (payload) => {
+              const row = payload.new as Partial<FeatureFlags> | undefined;
+              if (row && typeof row === 'object') {
+                setFeatureFlags({
+                  allow_create_team: row.allow_create_team !== false,
+                  allow_join_team: row.allow_join_team !== false,
+                  allow_kick_member: row.allow_kick_member !== false,
+                  allow_switch_role: row.allow_switch_role !== false,
+                  updated_at: row.updated_at,
+                });
+              }
+            }
+          )
+          .subscribe();
+      } catch {}
+    }
+
+    return () => {
+      window.removeEventListener('focus', refreshFlags);
+      if (channel && supabase) {
+        try {
+          supabase.removeChannel(channel);
+        } catch {}
+      }
+    };
+  }, [supabaseConfig.url]);
 
   const handleConfigSaved = () => {
     setSupabaseConfig(getStoredSupabaseConfig());
@@ -211,6 +258,7 @@ export default function App() {
           setTargetEditTeamId(undefined);
         }}
         currentUser={currentUser}
+        featureFlags={featureFlags}
         onOpenUserModal={() => setIsUserModalOpen(true)}
         onOpenSupabaseModal={() => setIsSupabaseOpen(true)}
         onOpenRulesModal={() => setIsRulesOpen(true)}
@@ -233,6 +281,7 @@ export default function App() {
               <TeamDirectory
                 teams={teams}
                 members={members}
+                featureFlags={featureFlags}
                 onSelectTeam={(team) => setSelectedTeam(team)}
                 onNavigate={(screen) => setCurrentScreen(screen)}
                 onEditTeam={(team) => handleNavigateToEdit(team.id)}
@@ -245,6 +294,7 @@ export default function App() {
                 currentUser={currentUser}
                 teams={teams}
                 members={members}
+                isCreateEnabled={featureFlags.allow_create_team}
                 onTeamCreated={handleTeamCreated}
                 onCancel={() => setCurrentScreen('directory')}
               />
@@ -256,6 +306,7 @@ export default function App() {
                 teams={teams}
                 members={members}
                 currentUser={currentUser}
+                isJoinEnabled={featureFlags.allow_join_team}
                 initialTeamId={targetJoinTeamId}
                 onJoined={handleJoined}
                 onRefreshData={loadData}
@@ -272,6 +323,7 @@ export default function App() {
                 teams={teams}
                 members={members}
                 currentUser={currentUser}
+                featureFlags={featureFlags}
                 initialTeamId={targetEditTeamId}
                 onCancel={() => {
                   setCurrentScreen('directory');
@@ -287,6 +339,8 @@ export default function App() {
               <AdminDashboard
                 teams={teams}
                 members={members}
+                featureFlags={featureFlags}
+                onFeatureFlagsUpdated={setFeatureFlags}
                 onBackToHome={handleBackFromAdmin}
                 onRefreshData={loadData}
               />
@@ -301,6 +355,7 @@ export default function App() {
           team={selectedTeam}
           members={members.filter((m) => m.team_id === selectedTeam.id)}
           currentUser={currentUser}
+          featureFlags={featureFlags}
           onClose={() => setSelectedTeam(null)}
           onRefresh={loadData}
           onNavigateToJoin={handleNavigateToJoinWithTeam}

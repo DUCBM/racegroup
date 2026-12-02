@@ -89,4 +89,12 @@ export interface UserSession {
   isCaptain?: boolean;
 }
 
+export interface FeatureFlags {
+  allow_create_team: boolean;
+  allow_join_team: boolean;
+  allow_kick_member: boolean;
+  allow_switch_role: boolean;
+  updated_at?: string;
+}
+
 export type ActiveScreen = 'directory' | 'create' | 'join' | 'edit' | 'admin';

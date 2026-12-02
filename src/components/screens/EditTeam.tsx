@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Team, TeamMember, UserSession, TeamStatus } from '../../types';
+import { Team, TeamMember, UserSession, TeamStatus, FeatureFlags } from '../../types';
 import { calculateQuota, canSwitchRole, countMembersWithPhoto, hasFullOfficialSquad, isTeamCompleted } from '../../utils/rules';
 import { api } from '../../lib/database';
 import {
@@ -36,6 +36,7 @@ interface EditTeamProps {
   teams: Team[];
   members: TeamMember[];
   currentUser: UserSession;
+  featureFlags: FeatureFlags;
   initialTeamId?: string;
   onCancel: () => void;
   onRefreshData?: () => Promise<void> | void;
@@ -46,6 +47,7 @@ export const EditTeam: React.FC<EditTeamProps> = ({
   teams,
   members,
   currentUser,
+  featureFlags,
   initialTeamId,
   onCancel,
   onRefreshData,
@@ -187,6 +189,11 @@ export const EditTeam: React.FC<EditTeamProps> = ({
   // Nâng / hạ vai trò thành viên theo đúng điều lệ
   const handleToggleMemberRole = async (member: TeamMember) => {
     if (!currentTeam) return;
+    if (!featureFlags.allow_switch_role) {
+      setErrorMsg('Tính năng Nâng / Hạ vai trò hiện đang tạm đóng bởi Ban Tổ Chức.');
+      setTimeout(() => setErrorMsg(null), 5000);
+      return;
+    }
 
     // Kiểm tra tính hợp lệ theo quy chế thể lệ
     const check = canSwitchRole(member, currentTeamMembers);
@@ -217,6 +224,12 @@ export const EditTeam: React.FC<EditTeamProps> = ({
   // Loại VĐV khỏi nhóm
   const handleConfirmKick = async () => {
     if (!memberToKick || !currentTeam) return;
+    if (!featureFlags.allow_kick_member) {
+      setErrorMsg('Tính năng Loại VĐV hiện đang tạm đóng bởi Ban Tổ Chức.');
+      setMemberToKick(null);
+      setTimeout(() => setErrorMsg(null), 5000);
+      return;
+    }
 
     try {
       setProcessingMemberId(memberToKick.id);
@@ -618,7 +631,7 @@ export const EditTeam: React.FC<EditTeamProps> = ({
 
                 {/* Các nút hành động quản lý nhóm */}
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  {onNavigateToJoin && currentTeam.status !== 'locked' && quota.total < 18 && (
+                  {featureFlags.allow_join_team && onNavigateToJoin && currentTeam.status !== 'locked' && quota.total < 18 && (
                     <button
                       onClick={() => onNavigateToJoin(currentTeam.id)}
                       className="px-3.5 py-2 rounded-xl bg-[#9f224e] hover:bg-[#851c41] text-white text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 shadow-xs transition-all"
@@ -848,6 +861,24 @@ export const EditTeam: React.FC<EditTeamProps> = ({
               </div>
             </div>
 
+            {(!featureFlags.allow_kick_member || !featureFlags.allow_switch_role) && (
+              <div className="px-4 sm:px-5 py-2.5 bg-amber-50/90 border-b border-amber-200 text-xs text-amber-900 flex items-center gap-2">
+                <Lock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                <span>
+                  Ban Tổ Chức hiện đang tạm khóa thao tác:{' '}
+                  <strong>
+                    {[
+                      !featureFlags.allow_switch_role ? 'Nâng / Hạ vai trò' : '',
+                      !featureFlags.allow_kick_member ? 'Loại VĐV' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' & ')}
+                  </strong>
+                  .
+                </span>
+              </div>
+            )}
+
             {filteredMembers.length === 0 ? (
               <div className="p-12 text-center text-slate-400 text-xs space-y-2">
                 <Users className="w-8 h-8 mx-auto text-slate-300" />
@@ -870,8 +901,12 @@ export const EditTeam: React.FC<EditTeamProps> = ({
                           (Chỉ mặt trước)
                         </div>
                       </th>
-                      <th className="py-3 px-4 text-center">Nâng / Hạ vai trò</th>
-                      <th className="py-3 px-4 text-right">Loại VĐV</th>
+                      {featureFlags.allow_switch_role && (
+                        <th className="py-3 px-4 text-center">Nâng / Hạ vai trò</th>
+                      )}
+                      {featureFlags.allow_kick_member && (
+                        <th className="py-3 px-4 text-right">Loại VĐV</th>
+                      )}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200">
@@ -982,78 +1017,82 @@ export const EditTeam: React.FC<EditTeamProps> = ({
                           </td>
 
                           {/* Cột Nâng / Hạ vai trò theo Điều lệ */}
-                          <td className="py-3 px-4 text-center">
-                            {m.role === 'reserve' ? (
-                              // Đang là dự bị -> Nút nâng lên Chính thức
-                              <button
-                                type="button"
-                                onClick={() => handleToggleMemberRole(m)}
-                                disabled={isProcessing || !switchRule.canSwitch}
-                                title={
-                                  switchRule.canSwitch
-                                    ? 'Nâng lên đội hình Chính thức'
-                                    : switchRule.error
-                                }
-                                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 transition-all ${
-                                  switchRule.canSwitch
-                                    ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 active:scale-95'
-                                    : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed opacity-60'
-                                }`}
-                              >
-                                {isProcessing ? (
-                                  <Loader2 className="w-3 h-3 animate-spin" />
-                                ) : (
-                                  <ArrowUp className="w-3 h-3 text-emerald-600" />
-                                )}
-                                <span>Nâng Chính thức</span>
-                              </button>
-                            ) : (
-                              // Đang là chính thức -> Nút hạ xuống Dự bị
-                              <button
-                                type="button"
-                                onClick={() => handleToggleMemberRole(m)}
-                                disabled={isProcessing || !switchRule.canSwitch}
-                                title={
-                                  switchRule.canSwitch
-                                    ? 'Chuyển sang đội hình Dự bị'
-                                    : switchRule.error
-                                }
-                                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 transition-all ${
-                                  switchRule.canSwitch
-                                    ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 active:scale-95'
-                                    : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed opacity-60'
-                                }`}
-                              >
-                                {isProcessing ? (
-                                  <Loader2 className="w-3 h-3 animate-spin" />
-                                ) : (
-                                  <ArrowDown className="w-3 h-3 text-amber-600" />
-                                )}
-                                <span>Hạ Dự bị</span>
-                              </button>
-                            )}
+                          {featureFlags.allow_switch_role && (
+                            <td className="py-3 px-4 text-center">
+                              {m.role === 'reserve' ? (
+                                // Đang là dự bị -> Nút nâng lên Chính thức
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleMemberRole(m)}
+                                  disabled={isProcessing || !switchRule.canSwitch}
+                                  title={
+                                    switchRule.canSwitch
+                                      ? 'Nâng lên đội hình Chính thức'
+                                      : switchRule.error
+                                  }
+                                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 transition-all ${
+                                    switchRule.canSwitch
+                                      ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 active:scale-95'
+                                      : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed opacity-60'
+                                  }`}
+                                >
+                                  {isProcessing ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    <ArrowUp className="w-3 h-3 text-emerald-600" />
+                                  )}
+                                  <span>Nâng Chính thức</span>
+                                </button>
+                              ) : (
+                                // Đang là chính thức -> Nút hạ xuống Dự bị
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleMemberRole(m)}
+                                  disabled={isProcessing || !switchRule.canSwitch}
+                                  title={
+                                    switchRule.canSwitch
+                                      ? 'Chuyển sang đội hình Dự bị'
+                                      : switchRule.error
+                                  }
+                                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 transition-all ${
+                                    switchRule.canSwitch
+                                      ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 active:scale-95'
+                                      : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed opacity-60'
+                                  }`}
+                                >
+                                  {isProcessing ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    <ArrowDown className="w-3 h-3 text-amber-600" />
+                                  )}
+                                  <span>Hạ Dự bị</span>
+                                </button>
+                              )}
 
-                            {/* Cảnh báo ngắn nếu không thể chuyển */}
-                            {!switchRule.canSwitch && (
-                              <div className="text-[10px] text-slate-400 mt-0.5 truncate max-w-[130px] mx-auto" title={switchRule.error}>
-                                {switchRule.error?.replace('Không thể ', '')}
-                              </div>
-                            )}
-                          </td>
+                              {/* Cảnh báo ngắn nếu không thể chuyển */}
+                              {!switchRule.canSwitch && (
+                                <div className="text-[10px] text-slate-400 mt-0.5 truncate max-w-[130px] mx-auto" title={switchRule.error}>
+                                  {switchRule.error?.replace('Không thể ', '')}
+                                </div>
+                              )}
+                            </td>
+                          )}
 
                           {/* Cột Loại VĐV khỏi nhóm */}
-                          <td className="py-3 px-4 text-right">
-                            <button
-                              type="button"
-                              onClick={() => setMemberToKick(m)}
-                              disabled={isProcessing}
-                              className="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold inline-flex items-center gap-1 transition-colors active:scale-95"
-                              title="Loại VĐV này khỏi danh sách nhóm"
-                            >
-                              <UserMinus className="w-3 h-3 text-rose-600" />
-                              <span>Loại VĐV</span>
-                            </button>
-                          </td>
+                          {featureFlags.allow_kick_member && (
+                            <td className="py-3 px-4 text-right">
+                              <button
+                                type="button"
+                                onClick={() => setMemberToKick(m)}
+                                disabled={isProcessing}
+                                className="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold inline-flex items-center gap-1 transition-colors active:scale-95"
+                                title="Loại VĐV này khỏi danh sách nhóm"
+                              >
+                                <UserMinus className="w-3 h-3 text-rose-600" />
+                                <span>Loại VĐV</span>
+                              </button>
+                            </td>
+                          )}
                         </tr>
                       );
                     })}

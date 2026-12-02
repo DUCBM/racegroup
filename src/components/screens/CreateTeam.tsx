@@ -23,6 +23,7 @@ interface CreateTeamProps {
   currentUser: UserSession;
   teams: Team[];
   members: TeamMember[];
+  isCreateEnabled?: boolean;
   onTeamCreated: (newTeam: Team) => void;
   onCancel: () => void;
 }
@@ -31,6 +32,7 @@ export const CreateTeam: React.FC<CreateTeamProps> = ({
   currentUser,
   teams,
   members,
+  isCreateEnabled = true,
   onTeamCreated,
   onCancel,
 }) => {
@@ -162,6 +164,11 @@ export const CreateTeam: React.FC<CreateTeamProps> = ({
     e.preventDefault();
     setErrorMsg(null);
 
+    if (!isCreateEnabled) {
+      setErrorMsg('Cổng Tạo nhóm hiện đang tạm đóng bởi Ban Tổ Chức.');
+      return;
+    }
+
     if (!name.trim()) {
       setErrorMsg('Vui lòng nhập Tên đội.');
       return;
@@ -223,6 +230,33 @@ export const CreateTeam: React.FC<CreateTeamProps> = ({
       setLoading(false);
     }
   };
+
+  if (!isCreateEnabled) {
+    return (
+      <div className="max-w-2xl mx-auto py-8">
+        <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-4 shadow-sm">
+          <div className="w-12 h-12 rounded-xl bg-rose-50 text-[#9f224e] flex items-center justify-center mx-auto">
+            <AlertTriangle className="w-6 h-6" />
+          </div>
+          <h2 className="text-xl font-black text-slate-900">
+            Tính năng Tạo nhóm hiện đang tạm đóng
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-600">
+            Ban Tổ Chức hiện đang tạm khóa chức năng tạo nhóm đua mới. Vui lòng quay lại danh sách đội hoặc liên hệ BTC nếu cần hỗ trợ.
+          </p>
+          <div className="pt-2">
+            <button
+              type="button"
+              onClick={onCancel}
+              className="px-5 py-2.5 rounded-xl bg-[#9f224e] hover:bg-[#851c41] text-white text-xs font-bold uppercase tracking-wider transition cursor-pointer"
+            >
+              Về danh sách đội
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">

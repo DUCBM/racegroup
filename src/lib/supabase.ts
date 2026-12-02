@@ -167,4 +167,26 @@ create policy "Captain can update members role"
   on public.team_members for update using (
     auth.uid() in (select t.user_id from public.teams t where t.id = team_members.team_id)
   );
+
+-- 11. Create 'app_settings' table for Admin ON/OFF feature toggles
+create table if not exists public.app_settings (
+  id text primary key,
+  allow_create_team boolean not null default true,
+  allow_join_team boolean not null default true,
+  allow_kick_member boolean not null default true,
+  allow_switch_role boolean not null default true,
+  updated_at timestamp with time zone default timezone('utc'::text, now()) not null
+);
+
+insert into public.app_settings (id, allow_create_team, allow_join_team, allow_kick_member, allow_switch_role)
+values ('default', true, true, true, true)
+on conflict (id) do nothing;
+
+alter table public.app_settings enable row level security;
+
+create policy "Anyone can view app settings"
+  on public.app_settings for select using (true);
+
+create policy "Authenticated admins can manage app settings"
+  on public.app_settings for all to authenticated using (true) with check (true);
 `;

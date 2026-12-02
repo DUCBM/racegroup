@@ -28,6 +28,7 @@ interface JoinTeamProps {
   teams: Team[];
   members: TeamMember[];
   currentUser: UserSession;
+  isJoinEnabled?: boolean;
   initialTeamId?: string;
   onJoined?: (team: Team) => void;
   onRefreshData?: () => Promise<void> | void;
@@ -38,6 +39,7 @@ export const JoinTeam: React.FC<JoinTeamProps> = ({
   teams,
   members,
   currentUser,
+  isJoinEnabled = true,
   initialTeamId,
   onRefreshData,
   onCancel,
@@ -292,6 +294,11 @@ export const JoinTeam: React.FC<JoinTeamProps> = ({
     e.preventDefault();
     setErrorMsg(null);
 
+    if (!isJoinEnabled) {
+      setErrorMsg('Cổng Tham gia nhóm hiện đang tạm đóng bởi Ban Tổ Chức.');
+      return;
+    }
+
     if (!selectedTeamId || !currentTeam) {
       setErrorMsg('Vui lòng chọn đội muốn gia nhập.');
       return;
@@ -424,6 +431,33 @@ export const JoinTeam: React.FC<JoinTeamProps> = ({
       setLoading(false);
     }
   };
+
+  if (!isJoinEnabled) {
+    return (
+      <div className="max-w-2xl mx-auto py-8">
+        <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-4 shadow-sm">
+          <div className="w-12 h-12 rounded-xl bg-rose-50 text-[#9f224e] flex items-center justify-center mx-auto">
+            <AlertTriangle className="w-6 h-6" />
+          </div>
+          <h2 className="text-xl font-black text-slate-900">
+            Tính năng Tham gia nhóm hiện đang tạm đóng
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-600">
+            Ban Tổ Chức hiện đang tạm khóa chức năng đăng ký thêm VĐV vào nhóm. Vui lòng quay lại danh sách đội hoặc liên hệ BTC nếu cần hỗ trợ.
+          </p>
+          <div className="pt-2">
+            <button
+              type="button"
+              onClick={onCancel}
+              className="px-5 py-2.5 rounded-xl bg-[#9f224e] hover:bg-[#851c41] text-white text-xs font-bold uppercase tracking-wider transition cursor-pointer"
+            >
+              Về danh sách đội
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-3xl mx-auto space-y-6 pb-12">

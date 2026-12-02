@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Team, TeamMember, TeamCategory, TeamStatus, ActiveScreen } from '../../types';
+import { Team, TeamMember, TeamCategory, TeamStatus, ActiveScreen, FeatureFlags } from '../../types';
 import { calculateQuota, countMembersWithPhoto, hasFullOfficialSquad, isTeamCompleted } from '../../utils/rules';
 import { api } from '../../lib/database';
 import {
@@ -21,6 +21,7 @@ import {
 interface TeamDirectoryProps {
   teams: Team[];
   members: TeamMember[];
+  featureFlags: FeatureFlags;
   onSelectTeam: (team: Team) => void;
   onNavigate: (screen: ActiveScreen) => void;
   onEditTeam: (team: Team) => void;
@@ -29,6 +30,7 @@ interface TeamDirectoryProps {
 export const TeamDirectory: React.FC<TeamDirectoryProps> = ({
   teams,
   members,
+  featureFlags,
   onSelectTeam,
   onNavigate,
   onEditTeam,
@@ -97,20 +99,24 @@ ALTER TABLE public.marathon_registrations DISABLE ROW LEVEL SECURITY;`;
           </div>
 
           <div className="flex flex-wrap items-center gap-3 shrink-0">
-            <button
-              onClick={() => onNavigate('create')}
-              className="px-4 py-2.5 rounded-lg bg-[#9f224e] hover:bg-[#851c41] text-white font-bold text-xs uppercase tracking-wider flex items-center gap-2 shadow-sm transition-all active:scale-95"
-            >
-              <PlusCircle className="w-4 h-4" />
-              <span>Tạo nhóm mới</span>
-            </button>
-            <button
-              onClick={() => onNavigate('join')}
-              className="px-4 py-2.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 font-bold text-xs uppercase tracking-wider flex items-center gap-2 transition-all active:scale-95"
-            >
-              <UserPlus className="w-4 h-4 text-[#9f224e]" />
-              <span>Tham gia nhóm</span>
-            </button>
+            {featureFlags.allow_create_team && (
+              <button
+                onClick={() => onNavigate('create')}
+                className="px-4 py-2.5 rounded-lg bg-[#9f224e] hover:bg-[#851c41] text-white font-bold text-xs uppercase tracking-wider flex items-center gap-2 shadow-sm transition-all active:scale-95"
+              >
+                <PlusCircle className="w-4 h-4" />
+                <span>Tạo nhóm mới</span>
+              </button>
+            )}
+            {featureFlags.allow_join_team && (
+              <button
+                onClick={() => onNavigate('join')}
+                className="px-4 py-2.5 rounded-lg bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 font-bold text-xs uppercase tracking-wider flex items-center gap-2 transition-all active:scale-95"
+              >
+                <UserPlus className="w-4 h-4 text-[#9f224e]" />
+                <span>Tham gia nhóm</span>
+              </button>
+            )}
             <button
               onClick={() => onNavigate('edit')}
               className="px-4 py-2.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold text-xs uppercase tracking-wider flex items-center gap-2 transition-all active:scale-95 shadow-2xs"

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Team, TeamMember, UserSession, TeamStatus } from '../types';
+import { Team, TeamMember, UserSession, TeamStatus, FeatureFlags } from '../types';
 import { calculateQuota, countMembersWithPhoto, hasFullOfficialSquad, isTeamCompleted } from '../utils/rules';
 import { api } from '../lib/database';
 import {
@@ -19,6 +19,7 @@ interface TeamDetailModalProps {
   team: Team;
   members: TeamMember[];
   currentUser: UserSession;
+  featureFlags: FeatureFlags;
   onClose: () => void;
   onRefresh: () => void;
   onNavigateToJoin: (teamId: string) => void;
@@ -29,6 +30,7 @@ export const TeamDetailModal: React.FC<TeamDetailModalProps> = ({
   team,
   members,
   currentUser,
+  featureFlags,
   onClose,
   onRefresh,
   onNavigateToJoin,
@@ -179,7 +181,7 @@ export const TeamDetailModal: React.FC<TeamDetailModalProps> = ({
                 </button>
               )}
 
-              {team.status !== 'locked' && quota.total < 18 && (
+              {featureFlags.allow_join_team && team.status !== 'locked' && quota.total < 18 && (
                 <button
                   onClick={() => {
                     onClose();

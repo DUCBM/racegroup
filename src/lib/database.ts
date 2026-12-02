@@ -1,10 +1,18 @@
-import { MarathonRegistration, MemberGender, MemberRole, Team, TeamCategory, TeamMember, TeamStatus, UserSession } from '../types';
+import { FeatureFlags, MarathonRegistration, MemberGender, MemberRole, Team, TeamCategory, TeamMember, TeamStatus, UserSession } from '../types';
 import { calculateQuota, canSwitchRole, isTeamCompleted, parseGender, validateSlotAvailability } from '../utils/rules';
 import { getSupabaseClient } from './supabase';
 
 const STORAGE_KEY_TEAMS = 'marathon_teams_real_v2';
 const STORAGE_KEY_MEMBERS = 'marathon_members_real_v2';
 const STORAGE_KEY_USER = 'marathon_current_user_v2';
+const STORAGE_KEY_FEATURE_FLAGS = 'marathon_feature_flags_v1';
+
+export const DEFAULT_FEATURE_FLAGS: FeatureFlags = {
+  allow_create_team: true,
+  allow_join_team: true,
+  allow_kick_member: true,
+  allow_switch_role: true,
+};
 
 // Khởi tạo người dùng mặc định không gắn dữ liệu giả
 const DEFAULT_USER: UserSession = {
@@ -1021,5 +1029,110 @@ export const api = {
     t.status = status;
     saveLocalTeams(teams);
     return t;
+  },
+
+  /**
+   * Lấy cấu hình ON/OFF các nút & tính năng trên hệ thống (bảng app_settings)
+   */
+  async getFeatureFlags(): Promise<FeatureFlags> {
+    const loadLocal = (): FeatureFlags => {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY_FEATURE_FLAGS);
+        if (!raw) return { ...DEFAULT_FEATURE_FLAGS };
+        const parsed = JSON.parse(raw);
+        return {
+          allow_create_team: parsed.allow_create_team !== false,
+          allow_join_team: parsed.allow_join_team !== false,
+          allow_kick_member: parsed.allow_kick_member !== false,
+          allow_switch_role: parsed.allow_switch_role !== false,
+          updated_at: parsed.updated_at,
+        };
+      } catch {
+        return { ...DEFAULT_FEATURE_FLAGS };
+      }
+    };
+
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      try {
+        const { data, error } = await supabase
+          .from('app_settings')
+          .select('allow_create_team, allow_join_team, allow_kick_member, allow_switch_role, updated_at')
+          .eq('id', 'default')
+          .maybeSingle();
+
+        if (!error && data) {
+          const flags: FeatureFlags = {
+            allow_create_team: data.allow_create_team !== false,
+            allow_join_team: data.allow_join_team !== false,
+            allow_kick_member: data.allow_kick_member !== false,
+            allow_switch_role: data.allow_switch_role !== false,
+            updated_at: data.updated_at,
+          };
+          try {
+            localStorage.setItem(STORAGE_KEY_FEATURE_FLAGS, JSON.stringify(flags));
+          } catch {}
+          return flags;
+        }
+      } catch (e) {
+        console.warn('getFeatureFlags fallback to defaults:', e);
+      }
+    }
+
+    return loadLocal();
+  },
+
+  /**
+   * Cập nhật cấu hình ON/OFF các nút & tính năng từ trang Admin
+   */
+  async updateFeatureFlags(patch: Partial<FeatureFlags>): Promise<FeatureFlags> {
+    const current = await this.getFeatureFlags();
+    const nextFlags: FeatureFlags = {
+      allow_create_team: patch.allow_create_team ?? current.allow_create_team,
+      allow_join_team: patch.allow_join_team ?? current.allow_join_team,
+      allow_kick_member: patch.allow_kick_member ?? current.allow_kick_member,
+      allow_switch_role: patch.allow_switch_role ?? current.allow_switch_role,
+      updated_at: new Date().toISOString(),
+    };
+
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      const { data, error } = await supabase
+        .from('app_settings')
+        .upsert(
+          {
+            id: 'default',
+            allow_create_team: nextFlags.allow_create_team,
+            allow_join_team: nextFlags.allow_join_team,
+            allow_kick_member: nextFlags.allow_kick_member,
+            allow_switch_role: nextFlags.allow_switch_role,
+            updated_at: nextFlags.updated_at,
+          },
+          { onConflict: 'id' }
+        )
+        .select('allow_create_team, allow_join_team, allow_kick_member, allow_switch_role, updated_at')
+        .single();
+
+      if (error) {
+        throw new Error(`Không thể lưu cấu hình lên Supabase: ${error.message}`);
+      }
+
+      const saved: FeatureFlags = {
+        allow_create_team: data.allow_create_team !== false,
+        allow_join_team: data.allow_join_team !== false,
+        allow_kick_member: data.allow_kick_member !== false,
+        allow_switch_role: data.allow_switch_role !== false,
+        updated_at: data.updated_at,
+      };
+      try {
+        localStorage.setItem(STORAGE_KEY_FEATURE_FLAGS, JSON.stringify(saved));
+      } catch {}
+      return saved;
+    }
+
+    try {
+      localStorage.setItem(STORAGE_KEY_FEATURE_FLAGS, JSON.stringify(nextFlags));
+    } catch {}
+    return nextFlags;
   },
 };

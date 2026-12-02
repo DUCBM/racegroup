@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { Team, TeamMember, TeamCategory } from '../../types';
+import { Team, TeamMember, TeamCategory, FeatureFlags } from '../../types';
 import {
   fetchGoogleSheetRunners,
   validateMemberWithSheet,
@@ -34,6 +34,7 @@ import {
   ExternalLink,
   Upload,
   FileSpreadsheet,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { getSupabaseClient } from '../../lib/supabase';
 import { api } from '../../lib/database';
@@ -43,6 +44,8 @@ import { AdminLogin } from './AdminLogin';
 interface AdminDashboardProps {
   teams: Team[];
   members: TeamMember[];
+  featureFlags: FeatureFlags;
+  onFeatureFlagsUpdated: (flags: FeatureFlags) => void;
   onBackToHome: () => void;
   onRefreshData: () => Promise<void> | void;
 }
@@ -50,6 +53,8 @@ interface AdminDashboardProps {
 export function AdminDashboard({
   teams,
   members,
+  featureFlags,
+  onFeatureFlagsUpdated,
   onBackToHome,
   onRefreshData,
 }: AdminDashboardProps) {
@@ -107,6 +112,9 @@ export function AdminDashboard({
   const [emailMap, setEmailMap] = useState<Map<string, string>>(new Map());
   const [emailFileName, setEmailFileName] = useState<string | null>(null);
   const emailFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Feature flags ON/OFF control state
+  const [savingFlagKey, setSavingFlagKey] = useState<keyof Omit<FeatureFlags, 'updated_at'> | null>(null);
 
   // Load Google Sheet TSV
   const loadSheetData = async (force = false) => {
@@ -492,6 +500,62 @@ export function AdminDashboard({
     });
   };
 
+  const FEATURE_TOGGLE_ITEMS: {
+    key: keyof Omit<FeatureFlags, 'updated_at'>;
+    label: string;
+    desc: string;
+    group: string;
+  }[] = [
+    {
+      key: 'allow_create_team',
+      label: 'Tạo nhóm',
+      desc: 'Nút & màn hình Tạo nhóm mới',
+      group: 'Điều hướng chính',
+    },
+    {
+      key: 'allow_join_team',
+      label: 'Tham gia nhóm',
+      desc: 'Nút Tham gia / Thêm VĐV vào nhóm',
+      group: 'Điều hướng chính',
+    },
+    {
+      key: 'allow_kick_member',
+      label: 'Loại VĐV',
+      desc: 'Cột & nút Loại VĐV trong bảng đội',
+      group: 'Bảng danh sách VĐV',
+    },
+    {
+      key: 'allow_switch_role',
+      label: 'Nâng / Hạ vai trò',
+      desc: 'Cột Nâng Chính thức / Hạ Dự bị',
+      group: 'Bảng danh sách VĐV',
+    },
+  ];
+
+  const handleToggleFeatureFlag = async (
+    key: keyof Omit<FeatureFlags, 'updated_at'>,
+    label: string
+  ) => {
+    if (savingFlagKey) return;
+    const nextValue = !featureFlags[key];
+    setSavingFlagKey(key);
+    try {
+      const updated = await api.updateFeatureFlags({ [key]: nextValue });
+      onFeatureFlagsUpdated(updated);
+      setActionFeedback({
+        type: 'success',
+        message: `Đã ${nextValue ? 'BẬT (ON)' : 'TẮT (OFF)'} tính năng "${label}" trên toàn hệ thống.`,
+      });
+    } catch (err: any) {
+      setActionFeedback({
+        type: 'error',
+        message: err?.message || `Không thể cập nhật trạng thái "${label}".`,
+      });
+    } finally {
+      setSavingFlagKey(null);
+    }
+  };
+
   // Export full table to Excel (.xlsx) theo filter Trạng thái
   const handleExportExcel = () => {
     const includeEmailColumn = emailMap.size > 0;
@@ -807,6 +871,93 @@ export function AdminDashboard({
           </button>
         </div>
       )}
+
+      {/* Bảng Điều Khiển Bật / Tắt Tính Năng (ON / OFF) */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-lg bg-[#9f224e]/10 text-[#9f224e] flex items-center justify-center shrink-0">
+              <SlidersHorizontal className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-black text-slate-900 uppercase tracking-wide">
+                Điều Khiển Nút & Tính Năng Người Dùng (ON / OFF)
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                Bật hoặc tắt ngay lập tức các nút thao tác cho tất cả người dùng truy cập hệ thống.
+              </p>
+            </div>
+          </div>
+
+          <span className="text-[11px] font-semibold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-lg self-start sm:self-auto">
+            Đang bật: {[
+              featureFlags.allow_create_team,
+              featureFlags.allow_join_team,
+              featureFlags.allow_kick_member,
+              featureFlags.allow_switch_role,
+            ].filter(Boolean).length}/4 tính năng
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {FEATURE_TOGGLE_ITEMS.map((item) => {
+            const isEnabled = featureFlags[item.key];
+            const isSaving = savingFlagKey === item.key;
+
+            return (
+              <div
+                key={item.key}
+                className={`p-3.5 rounded-xl border transition-all flex items-center justify-between gap-3 ${
+                  isEnabled
+                    ? 'bg-emerald-50/40 border-emerald-200'
+                    : 'bg-slate-50 border-slate-200'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    {item.group}
+                  </div>
+                  <div className="text-xs font-black text-slate-900 mt-0.5 flex items-center gap-1.5">
+                    <span>{item.label}</span>
+                    <span
+                      className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${
+                        isEnabled
+                          ? 'bg-emerald-100 text-emerald-700'
+                          : 'bg-rose-100 text-rose-700'
+                      }`}
+                    >
+                      {isEnabled ? 'ON' : 'OFF'}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                    {item.desc}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={isEnabled}
+                  disabled={Boolean(savingFlagKey)}
+                  onClick={() => handleToggleFeatureFlag(item.key, item.label)}
+                  title={isEnabled ? `Bấm để TẮT ${item.label}` : `Bấm để BẬT ${item.label}`}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none disabled:opacity-60 ${
+                    isEnabled ? 'bg-emerald-600' : 'bg-slate-300'
+                  }`}
+                >
+                  <span
+                    className={`pointer-events-none inline-flex h-5 w-5 transform items-center justify-center rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                      isEnabled ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  >
+                    {isSaving && <Loader2 className="w-3 h-3 animate-spin text-slate-600" />}
+                  </span>
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
 
       {/* Statistics Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
