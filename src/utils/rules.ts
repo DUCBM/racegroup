@@ -170,57 +170,77 @@ export function validateSlotAvailability(
 }
 
 /**
- * Check if a member can switch role (official <-> reserve)
+ * Check if a member can switch role (official <-> reserve),
+ * or requires a 1-1 swap with a same-gender member in the opposite role when target slot is full.
  */
 export function canSwitchRole(
   member: TeamMember,
   allMembers: TeamMember[]
-): { canSwitch: boolean; targetRole: MemberRole; error?: string } {
+): {
+  canSwitch: boolean;
+  requiresSwap: boolean;
+  swapCandidates: TeamMember[];
+  targetRole: MemberRole;
+  error?: string;
+} {
   const targetRole: MemberRole = member.role === 'official' ? 'reserve' : 'official';
 
   // Exclude current member when testing slot in new role
   const otherMembers = allMembers.filter((m) => m.id !== member.id);
   const quota = calculateQuota(otherMembers);
   const g = parseGender(member.gender);
+  const swapCandidates = otherMembers.filter(
+    (m) => parseGender(m.gender) === g && m.role === targetRole
+  );
 
   if (targetRole === 'official') {
-    if (g === 'Nam') {
-      if (quota.officialMale >= MAX_OFFICIAL_MALE) {
+    const officialLimit = g === 'Nam' ? MAX_OFFICIAL_MALE : MAX_OFFICIAL_FEMALE;
+    const currentOfficial = g === 'Nam' ? quota.officialMale : quota.officialFemale;
+
+    if (currentOfficial >= officialLimit) {
+      if (swapCandidates.length > 0) {
         return {
-          canSwitch: false,
+          canSwitch: true,
+          requiresSwap: true,
+          swapCandidates,
           targetRole,
-          error: `Không thể nâng lên Chính thức: Đã đủ 10 Nam chính thức.`,
         };
       }
-    } else {
-      if (quota.officialFemale >= MAX_OFFICIAL_FEMALE) {
-        return {
-          canSwitch: false,
-          targetRole,
-          error: `Không thể nâng lên Chính thức: Đã đủ 5 Nữ chính thức.`,
-        };
-      }
+      return {
+        canSwitch: false,
+        requiresSwap: false,
+        swapCandidates: [],
+        targetRole,
+        error: `Không thể nâng lên Chính thức: Đã đủ ${officialLimit} ${g} chính thức.`,
+      };
     }
   } else {
-    // Switching to reserve
-    if (g === 'Nam') {
-      if (quota.reserveMale >= MAX_RESERVE_MALE) {
+    const reserveLimit = g === 'Nam' ? MAX_RESERVE_MALE : MAX_RESERVE_FEMALE;
+    const currentReserve = g === 'Nam' ? quota.reserveMale : quota.reserveFemale;
+
+    if (currentReserve >= reserveLimit) {
+      if (swapCandidates.length > 0) {
         return {
-          canSwitch: false,
+          canSwitch: true,
+          requiresSwap: true,
+          swapCandidates,
           targetRole,
-          error: `Không thể hạ xuống Dự bị: Đã đủ 2 Nam dự bị.`,
         };
       }
-    } else {
-      if (quota.reserveFemale >= MAX_RESERVE_FEMALE) {
-        return {
-          canSwitch: false,
-          targetRole,
-          error: `Không thể hạ xuống Dự bị: Đã đủ 1 Nữ dự bị.`,
-        };
-      }
+      return {
+        canSwitch: false,
+        requiresSwap: false,
+        swapCandidates: [],
+        targetRole,
+        error: `Không thể hạ xuống Dự bị: Đã đủ ${reserveLimit} ${g} dự bị.`,
+      };
     }
   }
 
-  return { canSwitch: true, targetRole };
+  return {
+    canSwitch: true,
+    requiresSwap: false,
+    swapCandidates,
+    targetRole,
+  };
 }

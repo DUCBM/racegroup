@@ -18,6 +18,7 @@ import {
   Users,
   ArrowUp,
   ArrowDown,
+  ArrowLeftRight,
   UserMinus,
   Trophy,
   Loader2,
@@ -74,6 +75,15 @@ export const EditTeam: React.FC<EditTeamProps> = ({
 
   // Modal xác nhận loại thành viên
   const [memberToKick, setMemberToKick] = useState<TeamMember | null>(null);
+
+  // Modal hoán đổi vai trò 1-1 cùng giới tính (khi slot đích đã đầy)
+  const [swapModal, setSwapModal] = useState<{
+    sourceMember: TeamMember;
+    targetRole: 'official' | 'reserve';
+    candidates: TeamMember[];
+    selectedTargetId: string;
+  } | null>(null);
+  const [swappingLoading, setSwappingLoading] = useState(false);
 
   // Upload ảnh cá nhân cho từng VĐV
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -203,6 +213,17 @@ export const EditTeam: React.FC<EditTeamProps> = ({
       return;
     }
 
+    // Nếu slot đích đã đầy nhưng có VĐV cùng giới tính ở vai trò đối diện -> mở popup hoán đổi 1-1
+    if (check.requiresSwap) {
+      setSwapModal({
+        sourceMember: member,
+        targetRole: check.targetRole,
+        candidates: check.swapCandidates,
+        selectedTargetId: check.swapCandidates[0]?.id || '',
+      });
+      return;
+    }
+
     try {
       setProcessingMemberId(member.id);
       setErrorMsg(null);
@@ -218,6 +239,41 @@ export const EditTeam: React.FC<EditTeamProps> = ({
       setTimeout(() => setErrorMsg(null), 5000);
     } finally {
       setProcessingMemberId(null);
+    }
+  };
+
+  // Xác nhận hoán đổi vai trò 1-1 giữa 2 VĐV cùng giới tính
+  const handleConfirmSwap = async () => {
+    if (!currentTeam || !swapModal || !swapModal.selectedTargetId) return;
+    if (!featureFlags.allow_switch_role) {
+      setErrorMsg('Tính năng Nâng / Hạ vai trò hiện đang tạm đóng bởi Ban Tổ Chức.');
+      setSwapModal(null);
+      setTimeout(() => setErrorMsg(null), 5000);
+      return;
+    }
+
+    const targetMember = swapModal.candidates.find((c) => c.id === swapModal.selectedTargetId);
+    if (!targetMember) return;
+
+    try {
+      setSwappingLoading(true);
+      setErrorMsg(null);
+      await api.swapMemberRoles(currentTeam.id, swapModal.sourceMember.id, targetMember.id);
+
+      const sourceNewText = swapModal.targetRole === 'official' ? 'Chính thức' : 'Dự bị';
+      const targetNewText = swapModal.targetRole === 'official' ? 'Dự bị' : 'Chính thức';
+
+      setSuccessMsg(
+        `Thành công: Đã hoán đổi vai trò giữa "${swapModal.sourceMember.full_name}" (→ ${sourceNewText}) và "${targetMember.full_name}" (→ ${targetNewText}).`
+      );
+      setSwapModal(null);
+      setTimeout(() => setSuccessMsg(null), 5000);
+      if (onRefreshData) await onRefreshData();
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Lỗi khi hoán đổi vai trò VĐV.');
+      setTimeout(() => setErrorMsg(null), 5000);
+    } finally {
+      setSwappingLoading(false);
     }
   };
 
@@ -781,7 +837,7 @@ export const EditTeam: React.FC<EditTeamProps> = ({
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 flex items-start gap-2">
               <Info className="w-4 h-4 text-[#9f224e] shrink-0 mt-0.5" />
               <div className="leading-relaxed">
-                <strong>Quy chế điều lệ chuyển vai trò:</strong> VĐV chỉ được nâng từ Dự bị lên Chính thức nếu suất chính thức tương ứng (10 Nam / 5 Nữ) chưa đầy. Ngược lại, chỉ được chuyển xuống Dự bị nếu suất dự bị tương ứng (2 Nam / 1 Nữ) còn trống.
+                <strong>Quy chế điều lệ chuyển vai trò:</strong> VĐV được chuyển thẳng nếu suất đích còn trống (10 Nam / 5 Nữ Chính thức; 2 Nam / 1 Nữ Dự bị). Khi suất đích đã đầy (kể cả khi đội đủ 18/18 người), bạn vẫn có thể bấm nút để <strong>hoán đổi chéo 1–1</strong> với một VĐV cùng giới tính ở nhóm đối diện.
               </div>
             </div>
           </div>
@@ -1020,52 +1076,60 @@ export const EditTeam: React.FC<EditTeamProps> = ({
                           {featureFlags.allow_switch_role && (
                             <td className="py-3 px-4 text-center">
                               {m.role === 'reserve' ? (
-                                // Đang là dự bị -> Nút nâng lên Chính thức
+                                // Đang là dự bị -> Nút nâng lên Chính thức (hoặc hoán đổi 1-1 nếu đã đầy)
                                 <button
                                   type="button"
                                   onClick={() => handleToggleMemberRole(m)}
                                   disabled={isProcessing || !switchRule.canSwitch}
                                   title={
-                                    switchRule.canSwitch
-                                      ? 'Nâng lên đội hình Chính thức'
-                                      : switchRule.error
+                                    !switchRule.canSwitch
+                                      ? switchRule.error
+                                      : switchRule.requiresSwap
+                                      ? 'Suất Chính thức đã đủ: bấm để chọn 1 VĐV Chính thức cùng giới tính hoán đổi 1–1'
+                                      : 'Nâng lên đội hình Chính thức'
                                   }
                                   className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 transition-all ${
                                     switchRule.canSwitch
-                                      ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 active:scale-95'
+                                      ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 active:scale-95 cursor-pointer'
                                       : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed opacity-60'
                                   }`}
                                 >
                                   {isProcessing ? (
                                     <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : switchRule.requiresSwap ? (
+                                    <ArrowLeftRight className="w-3 h-3 text-emerald-600" />
                                   ) : (
                                     <ArrowUp className="w-3 h-3 text-emerald-600" />
                                   )}
-                                  <span>Nâng Chính thức</span>
+                                  <span>{switchRule.requiresSwap ? 'Đổi lên CT' : 'Nâng Chính thức'}</span>
                                 </button>
                               ) : (
-                                // Đang là chính thức -> Nút hạ xuống Dự bị
+                                // Đang là chính thức -> Nút hạ xuống Dự bị (hoặc hoán đổi 1-1 nếu đã đầy)
                                 <button
                                   type="button"
                                   onClick={() => handleToggleMemberRole(m)}
                                   disabled={isProcessing || !switchRule.canSwitch}
                                   title={
-                                    switchRule.canSwitch
-                                      ? 'Chuyển sang đội hình Dự bị'
-                                      : switchRule.error
+                                    !switchRule.canSwitch
+                                      ? switchRule.error
+                                      : switchRule.requiresSwap
+                                      ? 'Suất Dự bị đã đủ: bấm để chọn 1 VĐV Dự bị cùng giới tính hoán đổi 1–1'
+                                      : 'Chuyển sang đội hình Dự bị'
                                   }
                                   className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 transition-all ${
                                     switchRule.canSwitch
-                                      ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 active:scale-95'
+                                      ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 active:scale-95 cursor-pointer'
                                       : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed opacity-60'
                                   }`}
                                 >
                                   {isProcessing ? (
                                     <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : switchRule.requiresSwap ? (
+                                    <ArrowLeftRight className="w-3 h-3 text-amber-600" />
                                   ) : (
                                     <ArrowDown className="w-3 h-3 text-amber-600" />
                                   )}
-                                  <span>Hạ Dự bị</span>
+                                  <span>{switchRule.requiresSwap ? 'Đổi xuống DB' : 'Hạ Dự bị'}</span>
                                 </button>
                               )}
 
@@ -1100,6 +1164,182 @@ export const EditTeam: React.FC<EditTeamProps> = ({
                 </table>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* MODAL HOÁN ĐỔI VAI TRÒ 1-1 (KHI SLOT ĐÍCH ĐÃ ĐẦY) */}
+      {swapModal && currentTeam && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
+          <div className="bg-white rounded-2xl border border-slate-200 max-w-lg w-full shadow-2xl overflow-hidden">
+            <div className="p-5 bg-slate-900 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <ArrowLeftRight className="w-5 h-5 text-amber-400" />
+                <div>
+                  <h3 className="text-sm font-black uppercase tracking-wide">
+                    Hoán Đổi Vai Trò 1–1 (Cùng Giới Tính)
+                  </h3>
+                  <p className="text-[11px] text-slate-300">
+                    Giữ nguyên cơ cấu 10 Nam + 5 Nữ Chính thức và Dự bị theo điều lệ
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={swappingLoading}
+                onClick={() => setSwapModal(null)}
+                className="p-1.5 rounded-lg hover:bg-white/15 transition cursor-pointer disabled:opacity-50"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 text-xs">
+              {/* VĐV đang chọn */}
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  VĐV cần chuyển vai trò
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-black text-slate-900 text-sm">
+                      {swapModal.sourceMember.full_name}
+                    </div>
+                    <div className="text-[11px] text-slate-500 font-mono">
+                      Mã VĐV: {swapModal.sourceMember.user_id || swapModal.sourceMember.id.slice(0, 8)} • Giới tính: {swapModal.sourceMember.gender}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 font-bold">
+                    <span className="px-2 py-0.5 rounded bg-slate-200 text-slate-700">
+                      {swapModal.sourceMember.role === 'official' ? 'Chính thức' : 'Dự bị'}
+                    </span>
+                    <span className="text-slate-400">→</span>
+                    <span
+                      className={`px-2 py-0.5 rounded border ${
+                        swapModal.targetRole === 'official'
+                          ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                          : 'bg-amber-50 border-amber-300 text-amber-800'
+                      }`}
+                    >
+                      {swapModal.targetRole === 'official' ? 'Chính thức' : 'Dự bị'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Chọn VĐV đổi chéo */}
+              <div className="space-y-2">
+                <label className="block font-bold text-slate-800">
+                  Chọn 1 VĐV {swapModal.sourceMember.gender}{' '}
+                  {swapModal.targetRole === 'official' ? 'Chính thức' : 'Dự bị'} để đổi chéo sang{' '}
+                  <span className="text-[#9f224e]">
+                    {swapModal.sourceMember.role === 'official' ? 'Chính thức' : 'Dự bị'}
+                  </span>
+                  :
+                </label>
+
+                <div className="max-h-60 overflow-y-auto space-y-2 pr-1">
+                  {swapModal.candidates.map((cand) => {
+                    const isSelected = swapModal.selectedTargetId === cand.id;
+                    const isCandCaptain =
+                      cand.user_id === currentTeam.user_id || cand.full_name.includes('Đội trưởng');
+                    return (
+                      <label
+                        key={cand.id}
+                        className={`flex items-center justify-between gap-3 p-3 rounded-xl border cursor-pointer transition ${
+                          isSelected
+                            ? 'bg-rose-50/70 border-[#9f224e] ring-1 ring-[#9f224e]'
+                            : 'bg-white border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <input
+                            type="radio"
+                            name="swapCandidate"
+                            checked={isSelected}
+                            onChange={() =>
+                              setSwapModal((prev) =>
+                                prev ? { ...prev, selectedTargetId: cand.id } : null
+                              )
+                            }
+                            className="accent-[#9f224e] shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <div className="font-bold text-slate-900 truncate flex items-center gap-1.5">
+                              <span className="truncate">{cand.full_name}</span>
+                              {isCandCaptain && (
+                                <span className="text-[10px] text-[#9f224e] font-bold bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded shrink-0">
+                                  Đội trưởng
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-slate-500 font-mono">
+                              Mã VĐV: {cand.user_id || cand.id.slice(0, 8)}
+                              {cand.bib_number ? ` • BIB: ${cand.bib_number}` : ''}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="text-[11px] font-bold shrink-0 text-right">
+                          <span className="text-slate-400">
+                            {cand.role === 'official' ? 'CT' : 'DB'} →{' '}
+                          </span>
+                          <span
+                            className={
+                              swapModal.sourceMember.role === 'official'
+                                ? 'text-emerald-700'
+                                : 'text-amber-700'
+                            }
+                          >
+                            {swapModal.sourceMember.role === 'official' ? 'Chính thức' : 'Dự bị'}
+                          </span>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-[11px] text-blue-900 flex items-start gap-2">
+                <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+                <span>
+                  Do suất{' '}
+                  <strong>
+                    {swapModal.targetRole === 'official' ? 'Chính thức' : 'Dự bị'} ({swapModal.sourceMember.gender})
+                  </strong>{' '}
+                  hiện đã đầy, hai VĐV được chọn sẽ đổi vai trò trực tiếp cho nhau trong 1 lần xác nhận.
+                </span>
+              </div>
+            </div>
+
+            <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={swappingLoading}
+                onClick={() => setSwapModal(null)}
+                className="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer transition disabled:opacity-50"
+              >
+                Hủy bỏ
+              </button>
+              <button
+                type="button"
+                disabled={swappingLoading || !swapModal.selectedTargetId}
+                onClick={handleConfirmSwap}
+                className="px-4 py-2 rounded-xl bg-[#9f224e] hover:bg-[#851c41] text-white text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 shadow-sm cursor-pointer transition disabled:opacity-50"
+              >
+                {swappingLoading ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Đang hoán đổi...</span>
+                  </>
+                ) : (
+                  <>
+                    <ArrowLeftRight className="w-3.5 h-3.5" />
+                    <span>Xác nhận hoán đổi</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </div>
       )}

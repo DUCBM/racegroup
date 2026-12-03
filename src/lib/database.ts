@@ -887,7 +887,7 @@ export const api = {
   },
 
   /**
-   * Đổi vai trò chính thức <-> dự bị
+   * Đổi vai trò chính thức <-> dự bị (khi slot đích còn trống)
    */
   async toggleMemberRole(teamId: string, memberId: string): Promise<TeamMember> {
     const members = await this.getTeamMembers(teamId);
@@ -898,22 +898,40 @@ export const api = {
     if (!check.canSwitch) {
       throw new Error(check.error || 'Không thể chuyển đổi vai trò do quy định giới hạn slot.');
     }
+    if (check.requiresSwap) {
+      throw new Error('Suất đích đã đầy. Vui lòng chọn VĐV cùng giới tính để hoán đổi vai trò 1–1.');
+    }
 
     const newRole = check.targetRole;
 
     const supabase = getSupabaseClient();
     if (supabase) {
-      try {
-        const { data, error } = await supabase
-          .from('team_members')
-          .update({ role: newRole })
-          .eq('id', memberId)
-          .select()
-          .single();
-        if (!error && data) return data as TeamMember;
-      } catch (e) {
-        console.warn('Supabase toggleMemberRole error:', e);
+      const { data, error } = await supabase
+        .from('team_members')
+        .update({ role: newRole })
+        .eq('id', memberId)
+        .eq('team_id', teamId)
+        .select()
+        .single();
+
+      if (error || !data) {
+        throw new Error(error?.message || 'Không thể cập nhật vai trò thành viên trên Supabase.');
       }
+
+      try {
+        const updatedMembers = await this.getTeamMembers(teamId);
+        const completed = isTeamCompleted(updatedMembers);
+        await supabase
+          .from('teams')
+          .update({ status: completed ? 'completed' : 'recruiting' })
+          .eq('id', teamId)
+          .neq('status', 'locked');
+      } catch {}
+
+      return {
+        ...(data as any),
+        gender: parseGender((data as any).gender ?? (data as any).gioi_tinh),
+      } as TeamMember;
     }
 
     const allMembers = loadLocalMembers();
@@ -925,6 +943,111 @@ export const api = {
     }
     target.role = newRole;
     return target;
+  },
+
+  /**
+   * Hoán đổi vai trò 1-1 giữa 2 thành viên cùng giới tính (Chính thức <-> Dự bị)
+   */
+  async swapMemberRoles(
+    teamId: string,
+    firstMemberId: string,
+    secondMemberId: string
+  ): Promise<{ first: TeamMember; second: TeamMember }> {
+    if (firstMemberId === secondMemberId) {
+      throw new Error('Không thể hoán đổi cùng một vận động viên.');
+    }
+
+    const members = await this.getTeamMembers(teamId);
+    const first = members.find((m) => m.id === firstMemberId);
+    const second = members.find((m) => m.id === secondMemberId);
+
+    if (!first || !second) {
+      throw new Error('Không tìm thấy thông tin thành viên cần hoán đổi.');
+    }
+    if (parseGender(first.gender) !== parseGender(second.gender)) {
+      throw new Error('Chỉ có thể hoán đổi vai trò giữa hai VĐV cùng giới tính để giữ nguyên cơ cấu đội.');
+    }
+    if (first.role === second.role) {
+      throw new Error('Hai VĐV đang ở cùng một vai trò, không thể hoán đổi.');
+    }
+
+    const firstOriginalRole = first.role;
+    const secondOriginalRole = second.role;
+    const firstNewRole: MemberRole = secondOriginalRole;
+    const secondNewRole: MemberRole = firstOriginalRole;
+
+    const supabase = getSupabaseClient();
+    if (supabase) {
+      const { data: firstData, error: firstErr } = await supabase
+        .from('team_members')
+        .update({ role: firstNewRole })
+        .eq('id', first.id)
+        .eq('team_id', teamId)
+        .select()
+        .single();
+
+      if (firstErr || !firstData) {
+        throw new Error(firstErr?.message || 'Không thể cập nhật vai trò VĐV thứ nhất trên Supabase.');
+      }
+
+      const { data: secondData, error: secondErr } = await supabase
+        .from('team_members')
+        .update({ role: secondNewRole })
+        .eq('id', second.id)
+        .eq('team_id', teamId)
+        .select()
+        .single();
+
+      if (secondErr || !secondData) {
+        // Rollback VĐV thứ nhất nếu cập nhật VĐV thứ hai thất bại
+        try {
+          await supabase
+            .from('team_members')
+            .update({ role: firstOriginalRole })
+            .eq('id', first.id)
+            .eq('team_id', teamId);
+        } catch {}
+        throw new Error(secondErr?.message || 'Không thể cập nhật vai trò VĐV thứ hai trên Supabase.');
+      }
+
+      try {
+        const localMembers = loadLocalMembers();
+        let touched = false;
+        localMembers.forEach((item) => {
+          if (item.id === first.id) {
+            item.role = firstNewRole;
+            touched = true;
+          } else if (item.id === second.id) {
+            item.role = secondNewRole;
+            touched = true;
+          }
+        });
+        if (touched) saveLocalMembers(localMembers);
+      } catch {}
+
+      return {
+        first: {
+          ...(firstData as any),
+          gender: parseGender((firstData as any).gender ?? (firstData as any).gioi_tinh),
+        } as TeamMember,
+        second: {
+          ...(secondData as any),
+          gender: parseGender((secondData as any).gender ?? (secondData as any).gioi_tinh),
+        } as TeamMember,
+      };
+    }
+
+    const allMembers = loadLocalMembers();
+    const localFirst = allMembers.find((item) => item.id === first.id);
+    const localSecond = allMembers.find((item) => item.id === second.id);
+    if (localFirst) localFirst.role = firstNewRole;
+    if (localSecond) localSecond.role = secondNewRole;
+    saveLocalMembers(allMembers);
+
+    return {
+      first: localFirst || { ...first, role: firstNewRole },
+      second: localSecond || { ...second, role: secondNewRole },
+    };
   },
 
   /**
