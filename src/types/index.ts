@@ -97,4 +97,29 @@ export interface FeatureFlags {
   updated_at?: string;
 }
 
+export interface RaceResult {
+  bib_number: string;
+  chiptime: string | null;
+  chiptime_seconds: number | null;
+  status: string | null;
+  updated_at?: string | null;
+}
+
+export interface TeamRankingRow {
+  team_id: string;
+  team_name: string;
+  category: TeamCategory;
+  official_count: number;
+  finished_count: number;
+  dnf_count: number;
+  dns_count: number;
+  dnq_count: number;
+  pending_count: number;
+  raw_points: number;
+  total_points: number;
+  total_chiptime_seconds: number;
+  is_disqualified: boolean;
+  rank_in_category: number | null;
+}
+
 export type ActiveScreen = 'directory' | 'create' | 'join' | 'edit' | 'admin';

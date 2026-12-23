@@ -35,11 +35,13 @@ import {
   Upload,
   FileSpreadsheet,
   SlidersHorizontal,
+  Trophy,
 } from 'lucide-react';
 import { getSupabaseClient } from '../../lib/supabase';
 import { api } from '../../lib/database';
 import { getDriveThumbnailUrl } from '../../lib/googleDrive';
 import { AdminLogin } from './AdminLogin';
+import { AdminRankingTab } from './AdminRankingTab';
 
 interface AdminDashboardProps {
   teams: Team[];
@@ -68,6 +70,9 @@ export function AdminDashboard({
   const [sheetError, setSheetError] = useState<string | null>(null);
   const [sheetRowCount, setSheetRowCount] = useState<number>(0);
   const [lastSyncTime, setLastSyncTime] = useState<Date | null>(null);
+
+  // Active Admin Tab: 'teams' (existing management) | 'ranking' (live race ranking)
+  const [activeAdminTab, setActiveAdminTab] = useState<'teams' | 'ranking'>('teams');
 
   // Search & Filter state
   const [searchTerm, setSearchTerm] = useState('');
@@ -740,83 +745,87 @@ export function AdminDashboard({
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            <button
-              onClick={() => {
-                loadSheetData(true);
-                onRefreshData();
-              }}
-              disabled={loadingSheet}
-              className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-2 border border-slate-700 transition disabled:opacity-50 cursor-pointer"
-            >
-              <RefreshCw className={`w-4 h-4 ${loadingSheet ? 'animate-spin text-[#9f224e]' : ''}`} />
-              {loadingSheet ? 'Đang đồng bộ...' : 'Đồng bộ dữ liệu BTC'}
-            </button>
-
-            <input
-              ref={emailFileInputRef}
-              type="file"
-              accept=".xls,.xlsx,.csv"
-              onChange={handleUploadEmailFile}
-              className="hidden"
-            />
-
-            {emailFileName ? (
-              <div className="flex items-center rounded-xl bg-amber-500/15 border border-amber-400/40 overflow-hidden">
+            {activeAdminTab === 'teams' && (
+              <>
                 <button
-                  type="button"
-                  onClick={() => emailFileInputRef.current?.click()}
-                  className="px-3 py-2 text-amber-200 hover:bg-amber-500/20 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
-                  title={`Đang dùng file "${emailFileName}" (${emailMap.size} email). Bấm để đổi file khác.`}
+                  onClick={() => {
+                    loadSheetData(true);
+                    onRefreshData();
+                  }}
+                  disabled={loadingSheet}
+                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-2 border border-slate-700 transition disabled:opacity-50 cursor-pointer"
                 >
-                  <FileSpreadsheet className="w-4 h-4 text-amber-300 shrink-0" />
-                  <span className="max-w-[140px] truncate">{emailFileName}</span>
-                  <span className="text-[10px] bg-amber-500/30 px-1.5 py-0.5 rounded text-amber-100">
-                    {emailMap.size}
-                  </span>
+                  <RefreshCw className={`w-4 h-4 ${loadingSheet ? 'animate-spin text-[#9f224e]' : ''}`} />
+                  {loadingSheet ? 'Đang đồng bộ...' : 'Đồng bộ dữ liệu BTC'}
                 </button>
+
+                <input
+                  ref={emailFileInputRef}
+                  type="file"
+                  accept=".xls,.xlsx,.csv"
+                  onChange={handleUploadEmailFile}
+                  className="hidden"
+                />
+
+                {emailFileName ? (
+                  <div className="flex items-center rounded-xl bg-amber-500/15 border border-amber-400/40 overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => emailFileInputRef.current?.click()}
+                      className="px-3 py-2 text-amber-200 hover:bg-amber-500/20 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+                      title={`Đang dùng file "${emailFileName}" (${emailMap.size} email). Bấm để đổi file khác.`}
+                    >
+                      <FileSpreadsheet className="w-4 h-4 text-amber-300 shrink-0" />
+                      <span className="max-w-[140px] truncate">{emailFileName}</span>
+                      <span className="text-[10px] bg-amber-500/30 px-1.5 py-0.5 rounded text-amber-100">
+                        {emailMap.size}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleClearEmailFile}
+                      className="px-2 py-2 text-amber-300 hover:text-white hover:bg-amber-500/30 border-l border-amber-400/30 transition cursor-pointer"
+                      title="Gỡ file Email (xuất Excel không kèm cột Email)"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => emailFileInputRef.current?.click()}
+                    className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 hover:text-amber-200 text-xs font-semibold flex items-center gap-1.5 border border-slate-700 transition cursor-pointer"
+                    title="Tùy chọn: Thêm file .xls/.xlsx có cột user_id và email để tự động ghép thêm cột Email khi xuất Excel"
+                  >
+                    <Upload className="w-4 h-4" />
+                    <span>Thêm file .xls Email</span>
+                  </button>
+                )}
+
                 <button
-                  type="button"
-                  onClick={handleClearEmailFile}
-                  className="px-2 py-2 text-amber-300 hover:text-white hover:bg-amber-500/30 border-l border-amber-400/30 transition cursor-pointer"
-                  title="Gỡ file Email (xuất Excel không kèm cột Email)"
+                  onClick={handleExportExcel}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-2 shadow-lg shadow-emerald-600/20 transition cursor-pointer"
+                  title={
+                    emailMap.size > 0
+                      ? 'Xuất file Excel toàn bộ VĐV (có kèm cột Email từ file đã thêm)'
+                      : 'Xuất file Excel toàn bộ VĐV theo bộ lọc hiện tại (không có cột Email)'
+                  }
                 >
-                  <X className="w-3.5 h-3.5" />
+                  <Download className="w-4 h-4" />
+                  <span>Xuất Excel VĐV</span>
+                  {emailMap.size > 0 && (
+                    <span className="text-[10px] bg-amber-400 text-slate-900 px-1.5 py-0.5 rounded font-bold">
+                      + Email
+                    </span>
+                  )}
+                  {selectedStatus !== 'all' && (
+                    <span className="text-[10px] bg-emerald-800/80 px-1.5 py-0.5 rounded text-white font-normal">
+                      {selectedStatus === 'completed' ? 'Hoàn thành' : 'Chưa xong'}
+                    </span>
+                  )}
                 </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => emailFileInputRef.current?.click()}
-                className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 hover:text-amber-200 text-xs font-semibold flex items-center gap-1.5 border border-slate-700 transition cursor-pointer"
-                title="Tùy chọn: Thêm file .xls/.xlsx có cột user_id và email để tự động ghép thêm cột Email khi xuất Excel"
-              >
-                <Upload className="w-4 h-4" />
-                <span>Thêm file .xls Email</span>
-              </button>
+              </>
             )}
-
-            <button
-              onClick={handleExportExcel}
-              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-2 shadow-lg shadow-emerald-600/20 transition cursor-pointer"
-              title={
-                emailMap.size > 0
-                  ? 'Xuất file Excel toàn bộ VĐV (có kèm cột Email từ file đã thêm)'
-                  : 'Xuất file Excel toàn bộ VĐV theo bộ lọc hiện tại (không có cột Email)'
-              }
-            >
-              <Download className="w-4 h-4" />
-              <span>Xuất Excel VĐV</span>
-              {emailMap.size > 0 && (
-                <span className="text-[10px] bg-amber-400 text-slate-900 px-1.5 py-0.5 rounded font-bold">
-                  + Email
-                </span>
-              )}
-              {selectedStatus !== 'all' && (
-                <span className="text-[10px] bg-emerald-800/80 px-1.5 py-0.5 rounded text-white font-normal">
-                  {selectedStatus === 'completed' ? 'Hoàn thành' : 'Chưa xong'}
-                </span>
-              )}
-            </button>
 
             <div className="hidden sm:flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-800 border border-slate-700 text-slate-300 text-xs">
               <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
@@ -872,8 +881,41 @@ export function AdminDashboard({
         </div>
       )}
 
-      {/* Bảng Điều Khiển Bật / Tắt Tính Năng (ON / OFF) */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-3">
+      {/* Admin Primary Tabs: Quản lý đội vs Bảng xếp hạng */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200">
+        <button
+          type="button"
+          onClick={() => setActiveAdminTab('teams')}
+          className={`px-4 py-3 text-sm font-black flex items-center gap-2 border-b-2 transition cursor-pointer -mb-px ${
+            activeAdminTab === 'teams'
+              ? 'border-[#9f224e] text-[#9f224e]'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Users className="w-4 h-4" />
+          <span>Quản lý đội & đối chiếu</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveAdminTab('ranking')}
+          className={`px-4 py-3 text-sm font-black flex items-center gap-2 border-b-2 transition cursor-pointer -mb-px ${
+            activeAdminTab === 'ranking'
+              ? 'border-[#9f224e] text-[#9f224e]'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Trophy className="w-4 h-4" />
+          <span>Bảng xếp hạng (Ranking)</span>
+        </button>
+      </div>
+
+      {activeAdminTab === 'ranking' ? (
+        <AdminRankingTab teams={teams} members={members} onFeedback={setActionFeedback} />
+      ) : (
+        <>
+          {/* Bảng Điều Khiển Bật / Tắt Tính Năng (ON / OFF) */}
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-lg bg-[#9f224e]/10 text-[#9f224e] flex items-center justify-center shrink-0">
@@ -1548,6 +1590,8 @@ export function AdminDashboard({
             );
           })}
         </div>
+      )}
+        </>
       )}
 
       {/* Detail Modal for a single Runner (Full Google Sheets row inspection) */}

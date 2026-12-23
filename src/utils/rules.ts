@@ -244,3 +244,122 @@ export function canSwitchRole(
     targetRole,
   };
 }
+
+/**
+ * Chuẩn hóa trạng thái thi đấu từ bảng race_results.
+ * Rỗng => 'FIN' (hoàn thành nếu có chiptime hợp lệ, hoặc 'PENDING' nếu chưa có chiptime).
+ */
+export function normalizeRaceStatus(
+  rawStatus: string | null | undefined,
+  chiptimeSeconds: number | null | undefined,
+  category?: string
+): 'FIN' | 'DNF' | 'DNS' | 'DNQ' | 'PENDING' {
+  const s = (rawStatus ?? '').trim().toUpperCase();
+  if (s === 'DNS') return 'DNS';
+  if (s === 'DNQ' || s === 'DSQ') return 'DNQ';
+  if (s === 'DNF') return 'DNF';
+  if (s === 'FIN' || s === 'FINISH' || s === 'FINISHED' || s === '') {
+    if (chiptimeSeconds !== null && chiptimeSeconds !== undefined && Number.isFinite(chiptimeSeconds) && chiptimeSeconds > 0) {
+      const cat = (category ?? '').toLowerCase();
+      const cotSeconds = cat.includes('42') ? 21600 : cat.includes('21') ? 12600 : null;
+      if (cotSeconds !== null && chiptimeSeconds > cotSeconds) {
+        return 'DNF';
+      }
+      return 'FIN';
+    }
+    return 'PENDING';
+  }
+  return 'PENDING';
+}
+
+/**
+ * Tính điểm đồng đội theo quy chế (khớp 100% với hàm SQL public.calc_team_points).
+ */
+export function calcTeamPoints(
+  category: string,
+  gender: string,
+  seconds: number | null | undefined
+): number {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds <= 0) {
+    return 0;
+  }
+
+  const cat = category.toLowerCase();
+  const isFemale = parseGender(gender) === 'Nữ';
+
+  if (cat.includes('42')) {
+    if (!isFemale) {
+      // 42km Nam
+      if (seconds < 9600) return 10;   // < 2h40'
+      if (seconds < 10200) return 9;   // < 2h50'
+      if (seconds < 10800) return 8;   // < 3h00'
+      if (seconds < 11700) return 7;   // < 3h15'
+      if (seconds < 12600) return 6;   // < 3h30'
+      if (seconds < 13500) return 5;   // < 3h45'
+      if (seconds < 14400) return 4;   // < 4h00'
+      if (seconds < 16200) return 3;   // < 4h30'
+      if (seconds < 18900) return 2;   // < 5h15'
+      if (seconds <= 21600) return 1;  // <= 6h00' COT
+      return 0;
+    } else {
+      // 42km Nữ
+      if (seconds < 10800) return 10;  // < 3h00'
+      if (seconds < 11700) return 9;   // < 3h15'
+      if (seconds < 12600) return 8;   // < 3h30'
+      if (seconds < 13800) return 7;   // < 3h50'
+      if (seconds < 15000) return 6;   // < 4h10'
+      if (seconds < 16200) return 5;   // < 4h30'
+      if (seconds < 17400) return 4;   // < 4h50'
+      if (seconds < 18900) return 3;   // < 5h15'
+      if (seconds < 20400) return 2;   // < 5h40'
+      if (seconds <= 21600) return 1;  // <= 6h00' COT
+      return 0;
+    }
+  }
+
+  if (cat.includes('21')) {
+    if (!isFemale) {
+      // 21km Nam
+      if (seconds < 5100) return 10;   // < 1h25'
+      if (seconds < 5700) return 9;    // < 1h35'
+      if (seconds < 6300) return 8;    // < 1h45'
+      if (seconds < 6900) return 7;    // < 1h55'
+      if (seconds < 7500) return 6;    // < 2h05'
+      if (seconds < 8100) return 5;    // < 2h15'
+      if (seconds < 8700) return 4;    // < 2h25'
+      if (seconds < 9600) return 3;    // < 2h40'
+      if (seconds < 10500) return 2;   // < 2h55'
+      if (seconds <= 12600) return 1;  // <= 3h30' COT
+      return 0;
+    } else {
+      // 21km Nữ
+      if (seconds < 5700) return 10;   // < 1h35'
+      if (seconds < 6300) return 9;    // < 1h45'
+      if (seconds < 6900) return 8;    // < 1h55'
+      if (seconds < 7500) return 7;    // < 2h05'
+      if (seconds < 8100) return 6;    // < 2h15'
+      if (seconds < 8700) return 5;    // < 2h25'
+      if (seconds < 9600) return 4;    // < 2h40'
+      if (seconds < 10500) return 3;   // < 2h55'
+      if (seconds < 11400) return 2;   // < 3h10'
+      if (seconds <= 12600) return 1;  // <= 3h30' COT
+      return 0;
+    }
+  }
+
+  return 0;
+}
+
+/**
+ * Định dạng tổng số giây thành H:MM:SS (hỗ trợ cộng dồn >= 24 giờ, ví dụ 194052 -> 53:54:12).
+ */
+export function formatSecondsToTime(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds <= 0) {
+    return '—';
+  }
+  const total = Math.round(seconds);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}

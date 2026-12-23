@@ -1,6 +1,6 @@
-import { FeatureFlags, MarathonRegistration, MemberGender, MemberRole, Team, TeamCategory, TeamMember, TeamStatus, UserSession } from '../types';
+import { FeatureFlags, MarathonRegistration, MemberGender, MemberRole, RaceResult, Team, TeamCategory, TeamMember, TeamRankingRow, TeamStatus, UserSession } from '../types';
 import { calculateQuota, canSwitchRole, isTeamCompleted, parseGender, validateSlotAvailability } from '../utils/rules';
-import { getSupabaseClient } from './supabase';
+import { getStoredSupabaseConfig, getSupabaseClient } from './supabase';
 
 const STORAGE_KEY_TEAMS = 'marathon_teams_real_v2';
 const STORAGE_KEY_MEMBERS = 'marathon_members_real_v2';
@@ -1257,5 +1257,135 @@ export const api = {
       localStorage.setItem(STORAGE_KEY_FEATURE_FLAGS, JSON.stringify(nextFlags));
     } catch {}
     return nextFlags;
+  },
+
+  /**
+   * Lấy bảng xếp hạng đồng đội từ view public.team_ranking trên Supabase
+   */
+  async getTeamRanking(): Promise<TeamRankingRow[]> {
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      throw new Error('Chưa cấu hình kết nối Supabase.');
+    }
+
+    const { data, error } = await supabase
+      .from('team_ranking')
+      .select(
+        'team_id, team_name, category, official_count, finished_count, dnf_count, dns_count, dnq_count, pending_count, raw_points, total_points, total_chiptime_seconds, is_disqualified, rank_in_category'
+      )
+      .order('category', { ascending: false })
+      .order('is_disqualified', { ascending: true })
+      .order('total_points', { ascending: false })
+      .order('dnf_count', { ascending: true })
+      .order('total_chiptime_seconds', { ascending: true });
+
+    if (error) {
+      throw new Error(`Không thể tải bảng xếp hạng từ Supabase: ${error.message}`);
+    }
+
+    return (data || []).map((row: any) => ({
+      team_id: String(row.team_id),
+      team_name: String(row.team_name ?? ''),
+      category: (String(row.category ?? '42km').toLowerCase().includes('21') ? '21km' : '42km') as TeamCategory,
+      official_count: Number(row.official_count ?? 0),
+      finished_count: Number(row.finished_count ?? 0),
+      dnf_count: Number(row.dnf_count ?? 0),
+      dns_count: Number(row.dns_count ?? 0),
+      dnq_count: Number(row.dnq_count ?? 0),
+      pending_count: Number(row.pending_count ?? 0),
+      raw_points: Number(row.raw_points ?? 0),
+      total_points: Number(row.total_points ?? 0),
+      total_chiptime_seconds: Number(row.total_chiptime_seconds ?? 0),
+      is_disqualified: Boolean(row.is_disqualified),
+      rank_in_category: row.rank_in_category === null || row.rank_in_category === undefined ? null : Number(row.rank_in_category),
+    }));
+  },
+
+  /**
+   * Lấy kết quả chạy theo danh sách BIB (chia batch 200 BIB để không bị giới hạn 1,000 dòng của PostgREST)
+   */
+  async getRaceResultsByBibs(bibs: string[]): Promise<Map<string, RaceResult>> {
+    const resultMap = new Map<string, RaceResult>();
+    const supabase = getSupabaseClient();
+    if (!supabase) return resultMap;
+
+    const cleanBibs = Array.from(
+      new Set(bibs.map((b) => String(b ?? '').trim()).filter(Boolean))
+    );
+    if (cleanBibs.length === 0) return resultMap;
+
+    const CHUNK_SIZE = 200;
+    const chunks: string[][] = [];
+    for (let i = 0; i < cleanBibs.length; i += CHUNK_SIZE) {
+      chunks.push(cleanBibs.slice(i, i + CHUNK_SIZE));
+    }
+
+    await Promise.all(
+      chunks.map(async (chunk) => {
+        const { data, error } = await supabase
+          .from('race_results')
+          .select('bib_number, chiptime, chiptime_seconds, status, updated_at')
+          .in('bib_number', chunk);
+
+        if (error) {
+          throw new Error(`Không thể tải kết quả thi đấu từ Supabase: ${error.message}`);
+        }
+
+        for (const row of data || []) {
+          const bib = String(row.bib_number ?? '').trim();
+          if (!bib) continue;
+          resultMap.set(bib, {
+            bib_number: bib,
+            chiptime: row.chiptime ?? null,
+            chiptime_seconds:
+              row.chiptime_seconds === null || row.chiptime_seconds === undefined
+                ? null
+                : Number(row.chiptime_seconds),
+            status: row.status ?? '',
+            updated_at: row.updated_at ?? null,
+          });
+        }
+      })
+    );
+
+    return resultMap;
+  },
+
+  /**
+   * Gọi Edge Function sync-race-results để đồng bộ ngay dữ liệu mới nhất từ RaceResult API về Supabase
+   */
+  async triggerRaceResultsSync(): Promise<{
+    ok: boolean;
+    total_synced?: number;
+    valid_times?: number;
+    updated_at?: string;
+    error?: string;
+  }> {
+    const { url } = getStoredSupabaseConfig();
+    if (!url) {
+      throw new Error('Chưa cấu hình URL Supabase.');
+    }
+
+    const cleanUrl = url.trim().replace(/\/+$/, '');
+    const res = await fetch(`${cleanUrl}/functions/v1/sync-race-results`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({}),
+    });
+
+    let payload: any = null;
+    try {
+      payload = await res.json();
+    } catch {
+      payload = null;
+    }
+
+    if (!res.ok) {
+      throw new Error(payload?.error || `Đồng bộ thất bại (HTTP ${res.status}).`);
+    }
+
+    return payload || { ok: true };
   },
 };
