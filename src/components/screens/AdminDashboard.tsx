@@ -6,7 +6,14 @@ import {
   SheetRunner,
 } from '../../lib/googleSheets';
 import * as XLSX from 'xlsx';
-import { calculateQuota, countMembersWithPhoto, hasFullOfficialSquad, isTeamCompleted } from '../../utils/rules';
+import {
+  calculateQuota,
+  canSwitchRole,
+  countMembersWithPhoto,
+  hasFullOfficialSquad,
+  isTeamCompleted,
+  parseGender,
+} from '../../utils/rules';
 import {
   ShieldAlert,
   Search,
@@ -36,6 +43,9 @@ import {
   FileSpreadsheet,
   SlidersHorizontal,
   Trophy,
+  ArrowUp,
+  ArrowDown,
+  ArrowLeftRight,
 } from 'lucide-react';
 import { getSupabaseClient } from '../../lib/supabase';
 import { api } from '../../lib/database';
@@ -120,6 +130,16 @@ export function AdminDashboard({
 
   // Feature flags ON/OFF control state
   const [savingFlagKey, setSavingFlagKey] = useState<keyof Omit<FeatureFlags, 'updated_at'> | null>(null);
+
+  // Admin role switch / 1-1 swap state
+  const [switchingMemberId, setSwitchingMemberId] = useState<string | null>(null);
+  const [swapModal, setSwapModal] = useState<{
+    teamId: string;
+    teamName: string;
+    sourceMember: TeamMember;
+    candidates: TeamMember[];
+    targetRole: 'official' | 'reserve';
+  } | null>(null);
 
   // Load Google Sheet TSV
   const loadSheetData = async (force = false) => {
@@ -532,10 +552,82 @@ export function AdminDashboard({
     {
       key: 'allow_switch_role',
       label: 'Nâng / Hạ vai trò',
-      desc: 'Cột Nâng Chính thức / Hạ Dự bị',
+      desc: 'Cho phép Đội trưởng Nâng/Hạ vai trò',
       group: 'Bảng danh sách VĐV',
     },
   ];
+
+  const handleSwitchMemberRole = async (
+    team: { id: string; name: string; members: TeamMember[] },
+    member: TeamMember
+  ) => {
+    const check = canSwitchRole(member, team.members);
+    if (!check.canSwitch) {
+      setActionFeedback({
+        type: 'error',
+        message: check.error || 'Không thể chuyển đổi vai trò do giới hạn đội hình.',
+      });
+      return;
+    }
+
+    if (check.requiresSwap) {
+      setSwapModal({
+        teamId: team.id,
+        teamName: team.name,
+        sourceMember: member,
+        candidates: check.swapCandidates,
+        targetRole: check.targetRole,
+      });
+      return;
+    }
+
+    try {
+      setSwitchingMemberId(member.id);
+      setActionFeedback(null);
+      const updated = await api.toggleMemberRole(team.id, member.id);
+      await onRefreshData();
+      setActionFeedback({
+        type: 'success',
+        message: `Đã chuyển "${member.full_name}" (đội ${team.name}) sang ${
+          updated.role === 'official' ? 'Chính thức' : 'Dự bị'
+        }.`,
+      });
+    } catch (err: any) {
+      setActionFeedback({
+        type: 'error',
+        message: err?.message || 'Không thể cập nhật vai trò thành viên.',
+      });
+    } finally {
+      setSwitchingMemberId(null);
+    }
+  };
+
+  const handleConfirmSwapRole = async (targetMember: TeamMember) => {
+    if (!swapModal || switchingMemberId) return;
+    const { teamId, teamName, sourceMember, targetRole } = swapModal;
+    try {
+      setSwitchingMemberId(sourceMember.id);
+      setActionFeedback(null);
+      await api.swapMemberRoles(teamId, sourceMember.id, targetMember.id);
+      setSwapModal(null);
+      await onRefreshData();
+      setActionFeedback({
+        type: 'success',
+        message: `Đã hoán đổi vai trò 1–1 (đội ${teamName}): "${sourceMember.full_name}" → ${
+          targetRole === 'official' ? 'Chính thức' : 'Dự bị'
+        }, "${targetMember.full_name}" → ${
+          targetRole === 'official' ? 'Dự bị' : 'Chính thức'
+        }.`,
+      });
+    } catch (err: any) {
+      setActionFeedback({
+        type: 'error',
+        message: err?.message || 'Không thể hoán đổi vai trò 1–1.',
+      });
+    } finally {
+      setSwitchingMemberId(null);
+    }
+  };
 
   const handleToggleFeatureFlag = async (
     key: keyof Omit<FeatureFlags, 'updated_at'>,
@@ -1378,6 +1470,7 @@ export function AdminDashboard({
                               <th className="py-3 px-3 text-center">Số BIB</th>
                               <th className="py-3 px-3 text-center">CCCD / Passport</th>
                               <th className="py-3 px-4">Đối Chiếu BTC</th>
+                              <th className="py-3 px-3 text-center whitespace-nowrap">Nâng / Hạ Vai Trò</th>
                               <th className="py-3 px-3 text-center">Thao Tác</th>
                             </tr>
                           </thead>
@@ -1386,6 +1479,8 @@ export function AdminDashboard({
                               const val = member.validation;
                               const sheet = val.sheetRunner;
                               const isWarning = val.status !== 'matched';
+                              const switchRule = canSwitchRole(member, team.members);
+                              const isSwitching = switchingMemberId === member.id;
 
                               return (
                                 <tr
@@ -1550,6 +1645,72 @@ export function AdminDashboard({
                                           </div>
                                         ))}
                                       </div>
+                                    )}
+                                  </td>
+
+                                  {/* Nâng / Hạ vai trò (Admin luôn thao tác được, hỗ trợ đổi 1–1 khi suất đích đầy) */}
+                                  <td
+                                    className="py-3 px-3 text-center whitespace-nowrap"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    {member.role === 'reserve' ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleSwitchMemberRole(team, member)}
+                                        disabled={isSwitching || !switchRule.canSwitch}
+                                        title={
+                                          !switchRule.canSwitch
+                                            ? switchRule.error
+                                            : switchRule.requiresSwap
+                                            ? 'Suất Chính thức đã đủ: bấm để chọn 1 VĐV Chính thức cùng giới tính hoán đổi 1–1'
+                                            : 'Nâng lên đội hình Chính thức'
+                                        }
+                                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 transition-all ${
+                                          switchRule.canSwitch
+                                            ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 cursor-pointer'
+                                            : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed opacity-60'
+                                        }`}
+                                      >
+                                        {isSwitching ? (
+                                          <Loader2 className="w-3 h-3 animate-spin" />
+                                        ) : switchRule.requiresSwap ? (
+                                          <ArrowLeftRight className="w-3 h-3 text-emerald-600" />
+                                        ) : (
+                                          <ArrowUp className="w-3 h-3 text-emerald-600" />
+                                        )}
+                                        <span>
+                                          {switchRule.requiresSwap ? 'Đổi lên CT' : 'Nâng Chính thức'}
+                                        </span>
+                                      </button>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleSwitchMemberRole(team, member)}
+                                        disabled={isSwitching || !switchRule.canSwitch}
+                                        title={
+                                          !switchRule.canSwitch
+                                            ? switchRule.error
+                                            : switchRule.requiresSwap
+                                            ? 'Suất Dự bị đã đủ: bấm để chọn 1 VĐV Dự bị cùng giới tính hoán đổi 1–1'
+                                            : 'Chuyển sang đội hình Dự bị'
+                                        }
+                                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 transition-all ${
+                                          switchRule.canSwitch
+                                            ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 cursor-pointer'
+                                            : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed opacity-60'
+                                        }`}
+                                      >
+                                        {isSwitching ? (
+                                          <Loader2 className="w-3 h-3 animate-spin" />
+                                        ) : switchRule.requiresSwap ? (
+                                          <ArrowLeftRight className="w-3 h-3 text-amber-600" />
+                                        ) : (
+                                          <ArrowDown className="w-3 h-3 text-amber-600" />
+                                        )}
+                                        <span>
+                                          {switchRule.requiresSwap ? 'Đổi xuống DB' : 'Hạ Dự bị'}
+                                        </span>
+                                      </button>
                                     )}
                                   </td>
 
@@ -2031,6 +2192,86 @@ export function AdminDashboard({
                     <span>Đồng ý xóa ngay</span>
                   </>
                 )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Admin 1-1 Role Swap Modal */}
+      {swapModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-sm animate-in fade-in">
+          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[85vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="p-5 bg-slate-900 text-white flex items-start justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-300">
+                  <ArrowLeftRight className="w-4 h-4" />
+                  <span>Hoán đổi vai trò 1–1</span>
+                </div>
+                <h3 className="text-base font-black mt-1">
+                  Đội: {swapModal.teamName}
+                </h3>
+                <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+                  Suất{' '}
+                  <strong>
+                    {swapModal.targetRole === 'official' ? 'Chính thức' : 'Dự bị'} (
+                    {parseGender(swapModal.sourceMember.gender)})
+                  </strong>{' '}
+                  đã đủ. Chọn 1 VĐV cùng giới tính bên dưới để đổi chỗ với{' '}
+                  <strong className="text-white">{swapModal.sourceMember.full_name}</strong>:
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={Boolean(switchingMemberId)}
+                onClick={() => setSwapModal(null)}
+                className="p-1.5 rounded-lg hover:bg-white/10 text-slate-300 hover:text-white transition cursor-pointer disabled:opacity-50"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 overflow-y-auto space-y-2 flex-1">
+              {swapModal.candidates.map((cand) => (
+                <button
+                  key={cand.id}
+                  type="button"
+                  disabled={Boolean(switchingMemberId)}
+                  onClick={() => handleConfirmSwapRole(cand)}
+                  className="w-full p-3 rounded-xl border border-slate-200 hover:border-[#9f224e] hover:bg-[#9f224e]/5 transition flex items-center justify-between gap-3 text-left cursor-pointer disabled:opacity-50"
+                >
+                  <div className="min-w-0">
+                    <div className="font-bold text-slate-900 text-sm truncate">
+                      {cand.full_name}
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-2">
+                      <span>{parseGender(cand.gender)}</span>
+                      {cand.user_id && <span className="font-mono">ID: {cand.user_id}</span>}
+                      {cand.bib_number && <span className="font-mono">BIB: {cand.bib_number}</span>}
+                      <span>
+                        Hiện tại: {cand.role === 'official' ? 'Chính thức' : 'Dự bị'}
+                      </span>
+                    </div>
+                  </div>
+                  <span className="shrink-0 px-2.5 py-1.5 rounded-lg bg-[#9f224e] text-white text-[11px] font-bold inline-flex items-center gap-1">
+                    {switchingMemberId === swapModal.sourceMember.id ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <ArrowLeftRight className="w-3 h-3" />
+                    )}
+                    Chọn đổi
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end">
+              <button
+                type="button"
+                disabled={Boolean(switchingMemberId)}
+                onClick={() => setSwapModal(null)}
+                className="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer transition disabled:opacity-50"
+              >
+                Đóng
               </button>
             </div>
           </div>
