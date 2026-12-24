@@ -16,6 +16,9 @@ import {
   CheckCircle2,
   Loader2,
   Timer,
+  Check,
+  StickyNote,
+  X,
 } from 'lucide-react';
 import { RaceResult, Team, TeamCategory, TeamMember, TeamRankingRow } from '../../types';
 import { api } from '../../lib/database';
@@ -25,6 +28,12 @@ import {
   normalizeRaceStatus,
   parseGender,
 } from '../../utils/rules';
+import {
+  loadCheckedMembersFromCookie,
+  loadTeamNotesFromCookie,
+  saveCheckedMembersToCookie,
+  saveTeamNotesToCookie,
+} from '../../utils/rankingCookies';
 
 interface AdminRankingTabProps {
   teams: Team[];
@@ -137,6 +146,112 @@ export function AdminRankingTab({ teams, members, onFeedback }: AdminRankingTabP
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [eligibilityFilter, setEligibilityFilter] = useState<'all' | 'valid' | 'dq'>('all');
   const [expandedTeamIds, setExpandedTeamIds] = useState<Set<string>>(new Set());
+
+  // Cookie-persisted judge verification state (riêng trên từng máy)
+  const [checkedMemberIds, setCheckedMemberIds] = useState<Set<string>>(() =>
+    loadCheckedMembersFromCookie()
+  );
+  const [teamNotes, setTeamNotes] = useState<Record<string, string>>(() =>
+    loadTeamNotesFromCookie()
+  );
+  const [savedNoteTeamId, setSavedNoteTeamId] = useState<string | null>(null);
+  const noteSaveTimerRef = useRef<number | null>(null);
+  const teamNotesRef = useRef<Record<string, string>>(teamNotes);
+  teamNotesRef.current = teamNotes;
+  const savedBadgeTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (noteSaveTimerRef.current !== null) {
+        window.clearTimeout(noteSaveTimerRef.current);
+      }
+      if (savedBadgeTimerRef.current !== null) {
+        window.clearTimeout(savedBadgeTimerRef.current);
+      }
+    };
+  }, []);
+
+  const flashNoteSaved = useCallback((teamId: string) => {
+    setSavedNoteTeamId(teamId);
+    if (savedBadgeTimerRef.current !== null) {
+      window.clearTimeout(savedBadgeTimerRef.current);
+    }
+    savedBadgeTimerRef.current = window.setTimeout(() => {
+      setSavedNoteTeamId((curr) => (curr === teamId ? null : curr));
+    }, 1800);
+  }, []);
+
+  const toggleMemberCheck = useCallback((memberId: string) => {
+    setCheckedMemberIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(memberId)) next.delete(memberId);
+      else next.add(memberId);
+      saveCheckedMembersToCookie(next);
+      return next;
+    });
+  }, []);
+
+  const setTeamMembersChecked = useCallback((memberIds: string[], checked: boolean) => {
+    setCheckedMemberIds((prev) => {
+      const next = new Set(prev);
+      for (const id of memberIds) {
+        if (checked) next.add(id);
+        else next.delete(id);
+      }
+      saveCheckedMembersToCookie(next);
+      return next;
+    });
+  }, []);
+
+  const handleTeamNoteChange = useCallback(
+    (teamId: string, value: string) => {
+      setTeamNotes((prev) => {
+        const next = { ...prev };
+        if (value.length > 0) next[teamId] = value;
+        else delete next[teamId];
+        teamNotesRef.current = next;
+        return next;
+      });
+
+      if (noteSaveTimerRef.current !== null) {
+        window.clearTimeout(noteSaveTimerRef.current);
+      }
+      noteSaveTimerRef.current = window.setTimeout(() => {
+        saveTeamNotesToCookie(teamNotesRef.current);
+        flashNoteSaved(teamId);
+      }, 250);
+    },
+    [flashNoteSaved]
+  );
+
+  const handleFlushTeamNote = useCallback(
+    (teamId: string) => {
+      if (noteSaveTimerRef.current !== null) {
+        window.clearTimeout(noteSaveTimerRef.current);
+        noteSaveTimerRef.current = null;
+      }
+      saveTeamNotesToCookie(teamNotesRef.current);
+      if (teamNotesRef.current[teamId]?.trim()) {
+        flashNoteSaved(teamId);
+      }
+    },
+    [flashNoteSaved]
+  );
+
+  const handleClearTeamNote = useCallback((teamId: string) => {
+    if (noteSaveTimerRef.current !== null) {
+      window.clearTimeout(noteSaveTimerRef.current);
+      noteSaveTimerRef.current = null;
+    }
+    setTeamNotes((prev) => {
+      const next = { ...prev };
+      delete next[teamId];
+      teamNotesRef.current = next;
+      saveTeamNotesToCookie(next);
+      return next;
+    });
+    setSavedNoteTeamId((curr) => (curr === teamId ? null : curr));
+  }, []);
 
   const membersRef = useRef<TeamMember[]>(members);
   membersRef.current = members;
@@ -417,6 +532,7 @@ export function AdminRankingTab({ teams, members, onFeedback }: AdminRankingTabP
       'Tổng ChipTime': formatSecondsToTime(row.total_chiptime_seconds),
       'Tổng giây': row.total_chiptime_seconds,
       'Trạng thái': row.is_disqualified ? `Bị loại (${getDisqualificationReason(row)})` : 'Hợp lệ',
+      'Ghi chú trọng tài': teamNotes[row.team_id] || '',
     });
 
     const detailRows: Record<string, string | number>[] = [];
@@ -442,6 +558,7 @@ export function AdminRankingTab({ teams, members, onFeedback }: AdminRankingTabP
           'ChipTime (giây)': entry.chiptimeSeconds ?? '',
           'Trạng thái': entry.status === 'PENDING' ? 'Chưa có KQ' : entry.status,
           'Điểm': roleLabel === 'Chính thức' ? entry.points : 0,
+          'Đã kiểm tra': checkedMemberIds.has(entry.member.id) ? 'Có' : '',
         });
       }
     }
@@ -454,12 +571,12 @@ export function AdminRankingTab({ teams, members, onFeedback }: AdminRankingTabP
     ws42['!cols'] = [
       { wch: 10 }, { wch: 34 }, { wch: 8 }, { wch: 11 }, { wch: 6 }, { wch: 6 },
       { wch: 6 }, { wch: 6 }, { wch: 9 }, { wch: 10 }, { wch: 13 }, { wch: 11 },
-      { wch: 15 }, { wch: 12 }, { wch: 24 },
+      { wch: 15 }, { wch: 12 }, { wch: 24 }, { wch: 34 },
     ];
     ws21['!cols'] = ws42['!cols'];
     wsDetail['!cols'] = [
       { wch: 8 }, { wch: 10 }, { wch: 32 }, { wch: 22 }, { wch: 28 }, { wch: 10 },
-      { wch: 12 }, { wch: 12 }, { wch: 14 }, { wch: 12 }, { wch: 8 },
+      { wch: 12 }, { wch: 12 }, { wch: 14 }, { wch: 12 }, { wch: 8 }, { wch: 12 },
     ];
 
     XLSX.utils.book_append_sheet(wb, ws42, 'Ranking 42km');
@@ -749,6 +866,13 @@ export function AdminRankingTab({ teams, members, onFeedback }: AdminRankingTabP
                   const bucket = teamMembersMap.get(row.team_id) || { official: [], reserve: [] };
                   const dnsDnqCount = row.dns_count + row.dnq_count;
                   const isTop5 = !row.is_disqualified && row.rank_in_category !== null && row.rank_in_category <= 5;
+                  const teamOfficialIds = bucket.official.map((e) => e.member.id);
+                  const teamAllIds = [...teamOfficialIds, ...bucket.reserve.map((e) => e.member.id)];
+                  const officialCheckedCount = teamOfficialIds.filter((id) => checkedMemberIds.has(id)).length;
+                  const totalCheckedCount = teamAllIds.filter((id) => checkedMemberIds.has(id)).length;
+                  const allTeamChecked = teamAllIds.length > 0 && totalCheckedCount === teamAllIds.length;
+                  const teamNote = teamNotes[row.team_id] || '';
+                  const hasNote = teamNote.trim().length > 0;
 
                   return (
                     <React.Fragment key={row.team_id}>
@@ -773,7 +897,7 @@ export function AdminRankingTab({ teams, members, onFeedback }: AdminRankingTabP
                         </td>
 
                         <td className="py-3.5 px-4">
-                          <div className="font-bold text-slate-900 flex items-center gap-2">
+                          <div className="font-bold text-slate-900 flex items-center gap-2 flex-wrap">
                             <span>{row.team_name}</span>
                             {isTop5 && (
                               <span className="text-[10px] font-black uppercase tracking-wider text-[#9f224e]">
@@ -781,10 +905,36 @@ export function AdminRankingTab({ teams, members, onFeedback }: AdminRankingTabP
                               </span>
                             )}
                           </div>
-                          <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-                            {row.official_count} VĐV chính thức
-                            {bucket.reserve.length > 0 ? ` · ${bucket.reserve.length} dự bị` : ''}
+                          <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                            <span>
+                              {row.official_count} VĐV chính thức
+                              {bucket.reserve.length > 0 ? ` · ${bucket.reserve.length} dự bị` : ''}
+                            </span>
+                            {teamOfficialIds.length > 0 && (
+                              <span
+                                className={`inline-flex items-center gap-1 font-semibold ${
+                                  officialCheckedCount === teamOfficialIds.length
+                                    ? 'text-emerald-700'
+                                    : officialCheckedCount > 0
+                                    ? 'text-sky-700'
+                                    : 'text-slate-400'
+                                }`}
+                                title="Số VĐV chính thức đã tick kiểm tra (lưu trong cookie máy này)"
+                              >
+                                <Check className="w-3 h-3" />
+                                Check {officialCheckedCount}/{teamOfficialIds.length}
+                              </span>
+                            )}
                           </div>
+                          {hasNote && (
+                            <div
+                              className="mt-1 flex items-center gap-1 text-[11px] text-amber-800 bg-amber-50 border border-amber-200/80 rounded px-1.5 py-0.5 max-w-[340px]"
+                              title={teamNote}
+                            >
+                              <StickyNote className="w-3 h-3 text-amber-600 shrink-0" />
+                              <span className="truncate">{teamNote}</span>
+                            </div>
+                          )}
                         </td>
 
                         <td className="py-3.5 px-3 text-center font-bold text-emerald-700 tabular-nums">
@@ -861,10 +1011,84 @@ export function AdminRankingTab({ teams, members, onFeedback }: AdminRankingTabP
                         <tr className="bg-slate-50/90">
                           <td colSpan={10} className="p-4 sm:p-5 border-t border-slate-200/70">
                             <div className="space-y-4">
+                              {/* Ghi chú trọng tài cho cả nhóm (lưu cookie từng máy) */}
+                              <div className="bg-amber-50/70 rounded-xl border border-amber-200/90 p-3.5 space-y-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <label
+                                    htmlFor={`referee-note-${row.team_id}`}
+                                    className="text-xs font-black text-amber-900 flex items-center gap-1.5"
+                                  >
+                                    <StickyNote className="w-3.5 h-3.5 text-amber-600" />
+                                    <span>Ghi chú trọng tài cho nhóm</span>
+                                  </label>
+                                  <div className="flex items-center gap-2.5 text-[11px]">
+                                    <span
+                                      className={`font-medium transition ${
+                                        savedNoteTeamId === row.team_id
+                                          ? 'text-emerald-700 font-bold'
+                                          : 'text-amber-700/80'
+                                      }`}
+                                    >
+                                      {savedNoteTeamId === row.team_id
+                                        ? '✓ Đã lưu vào cookie máy này'
+                                        : 'Tự lưu vào cookie máy này'}
+                                    </span>
+                                    {hasNote && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleClearTeamNote(row.team_id)}
+                                        className="inline-flex items-center gap-1 text-rose-600 hover:text-rose-700 font-semibold cursor-pointer"
+                                      >
+                                        <X className="w-3 h-3" />
+                                        Xóa ghi chú
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                                <textarea
+                                  id={`referee-note-${row.team_id}`}
+                                  rows={2}
+                                  value={teamNote}
+                                  onChange={(e) => handleTeamNoteChange(row.team_id, e.target.value)}
+                                  onBlur={() => handleFlushTeamNote(row.team_id)}
+                                  placeholder="Nhập ghi chú kiểm tra của trọng tài cho nhóm này (VD: đã xác minh BIB, ảnh, khiếu nại, lưu ý DNF/DNS...)"
+                                  className="w-full rounded-lg border border-amber-200 bg-white px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/15 outline-none resize-y"
+                                />
+                              </div>
+
                               <div className="flex flex-wrap items-center justify-between gap-2">
-                                <h4 className="text-xs font-black uppercase tracking-wider text-slate-700">
-                                  Chi tiết {bucket.official.length} VĐV Chính thức — {row.team_name}
-                                </h4>
+                                <div className="flex flex-wrap items-center gap-3">
+                                  <h4 className="text-xs font-black uppercase tracking-wider text-slate-700">
+                                    Chi tiết {bucket.official.length} VĐV Chính thức — {row.team_name}
+                                  </h4>
+                                  <div className="flex items-center gap-2 text-[11px] tabular-nums">
+                                    <span
+                                      className={`px-2 py-0.5 rounded font-bold border ${
+                                        allTeamChecked
+                                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                          : 'bg-white text-slate-600 border-slate-200'
+                                      }`}
+                                    >
+                                      Đã check: {totalCheckedCount}/{teamAllIds.length}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => setTeamMembersChecked(teamAllIds, true)}
+                                      className="text-emerald-700 hover:text-emerald-800 font-semibold cursor-pointer"
+                                    >
+                                      Chọn tất cả
+                                    </button>
+                                    {totalCheckedCount > 0 && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setTeamMembersChecked(teamAllIds, false)}
+                                        className="text-slate-500 hover:text-rose-600 font-semibold cursor-pointer"
+                                      >
+                                        Bỏ chọn
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
                                 <span className="text-xs text-slate-500 tabular-nums">
                                   Điểm gốc: <strong>{row.raw_points}</strong>
                                   {row.dnf_count > 0 && (
@@ -882,6 +1106,7 @@ export function AdminRankingTab({ teams, members, onFeedback }: AdminRankingTabP
                                 <table className="w-full text-left border-collapse text-xs">
                                   <thead>
                                     <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                      <th className="py-2.5 px-3 w-12 text-center">Check</th>
                                       <th className="py-2.5 px-3 w-10 text-center">#</th>
                                       <th className="py-2.5 px-3 min-w-[200px]">Họ Tên</th>
                                       <th className="py-2.5 px-3 text-center">Giới tính</th>
@@ -894,8 +1119,32 @@ export function AdminRankingTab({ teams, members, onFeedback }: AdminRankingTabP
                                   <tbody className="divide-y divide-slate-100">
                                     {bucket.official.map((entry, idx) => {
                                       const gender = parseGender(entry.member.gender);
+                                      const isChecked = checkedMemberIds.has(entry.member.id);
                                       return (
-                                        <tr key={entry.member.id} className="hover:bg-slate-50">
+                                        <tr
+                                          key={entry.member.id}
+                                          className={
+                                            isChecked
+                                              ? 'bg-emerald-50/55 hover:bg-emerald-50/80 transition'
+                                              : 'hover:bg-slate-50 transition'
+                                          }
+                                        >
+                                          <td
+                                            className="py-2.5 px-3 text-center cursor-pointer"
+                                            onClick={() => toggleMemberCheck(entry.member.id)}
+                                          >
+                                            <input
+                                              type="checkbox"
+                                              checked={isChecked}
+                                              onChange={(e) => {
+                                                e.stopPropagation();
+                                                toggleMemberCheck(entry.member.id);
+                                              }}
+                                              onClick={(e) => e.stopPropagation()}
+                                              aria-label={`Đánh dấu kiểm tra ${entry.member.full_name}`}
+                                              className="w-4 h-4 rounded border-slate-300 text-emerald-600 accent-emerald-600 focus:ring-emerald-500 cursor-pointer align-middle"
+                                            />
+                                          </td>
                                           <td className="py-2.5 px-3 text-center text-slate-400 font-semibold tabular-nums">
                                             {idx + 1}
                                           </td>
@@ -945,8 +1194,32 @@ export function AdminRankingTab({ teams, members, onFeedback }: AdminRankingTabP
                                       <tbody className="divide-y divide-slate-100">
                                         {bucket.reserve.map((entry, idx) => {
                                           const gender = parseGender(entry.member.gender);
+                                          const isChecked = checkedMemberIds.has(entry.member.id);
                                           return (
-                                            <tr key={entry.member.id} className="text-slate-500">
+                                            <tr
+                                              key={entry.member.id}
+                                              className={
+                                                isChecked
+                                                  ? 'bg-emerald-50/50 text-slate-700 transition'
+                                                  : 'text-slate-500 hover:bg-slate-50/60 transition'
+                                              }
+                                            >
+                                              <td
+                                                className="py-2 px-3 w-12 text-center cursor-pointer"
+                                                onClick={() => toggleMemberCheck(entry.member.id)}
+                                              >
+                                                <input
+                                                  type="checkbox"
+                                                  checked={isChecked}
+                                                  onChange={(e) => {
+                                                    e.stopPropagation();
+                                                    toggleMemberCheck(entry.member.id);
+                                                  }}
+                                                  onClick={(e) => e.stopPropagation()}
+                                                  aria-label={`Đánh dấu kiểm tra ${entry.member.full_name}`}
+                                                  className="w-4 h-4 rounded border-slate-300 text-emerald-600 accent-emerald-600 focus:ring-emerald-500 cursor-pointer align-middle"
+                                                />
+                                              </td>
                                               <td className="py-2 px-3 w-10 text-center tabular-nums">
                                                 DB{idx + 1}
                                               </td>
